@@ -53,6 +53,7 @@ const derive = (password, salt) =>
 app.get("/api/health", (_, res) => {
   res.set("Cache-Control", "no-store");
   res.set("X-Server-Time", String(Date.now()));
+  if (last) res.set("X-Last-Ball-Seq", String(last.seq));
   res.json({ status: "ok" });
 });
 app.use("/api/auth", rateLimit({ windowMs: 60000, limit: 30 }));
@@ -255,8 +256,18 @@ async function settle(b) {
 }
 async function tick() {
   const options = [0, 0, 0, 1, 1, 1, 2, 2, 3, 4, 4, 6, "W", "Wd", "Nb"];
-  const b = delivery(last, options[Math.floor(Math.random() * options.length)]);
-  await balls.insertOne({ ...b });
+  const candidate = delivery(last, options[Math.floor(Math.random() * options.length)]);
+  let b = candidate;
+  try {
+    await balls.insertOne({ ...candidate });
+  } catch (err) {
+    // During a redeploy the previous process may have committed this
+    // sequence after our startup read. Only replay the actual stored ball.
+    if (err.code !== 11000 || err.keyPattern?.seq !== 1) throw err;
+    b = await balls.findOne({ seq: candidate.seq }, { projection: { _id: 0 } });
+    if (!b || b.type !== "ball" || b.matchId !== candidate.matchId) throw err;
+    console.warn("Recovered committed ball", b.seq);
+  }
   const writtenAt = Date.now();
   last = b;
   recent.push(b);
@@ -267,7 +278,7 @@ async function tick() {
     console.log("Ball", b.seq, "Mongo write ms", writeMs,
       "broadcast queue ms", Date.now() - writtenAt, "sockets", hub.clients.size);
   }
-  commentary(b)
+  if (b === candidate) commentary(b)
     .then(async (line) => {
       if (!line) return;
       await balls.updateOne({ seq: b.seq }, { $set: { line } });
@@ -340,4 +351,6 @@ app.use((err, req, res, nextFn) => {
 await settle(last);
 if (!last) await tick();
 server.listen(process.env.PORT || 3000, () => console.log("Krikbuzz ready"));
-setInterval(() => serial(tick).catch((e) => console.error(e.name)), 2700);
+setInterval(() => serial(tick).catch((e) =>
+  console.error("Tick failed after", last?.seq, e.name, e.code, e.codeName)
+), 2700);
