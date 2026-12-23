@@ -50,4 +50,12 @@ const r = await post(
   200,
 );
 assert.match(r.answer, /runs/);
+await post("/auth/logout", {}, 200);
+await post(match + "/ask", { question: "Score?" }, 401);
+// The separate signup session must still work.
+token = signup.token;
+await post(match + "/simulate", {}, 403);
+await post("/auth/logout", {}, 200);
+await post("/auth/logout", {}, 401);
+console.log("Logout revoked the old token and preserved the other session");
 console.log("Local contract checks passed");

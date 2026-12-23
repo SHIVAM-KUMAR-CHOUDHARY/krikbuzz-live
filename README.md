@@ -42,13 +42,13 @@ For later changes use git status, git add with specific filenames, git diff --ca
 ## Free deployment
 1. Check the [Northflank Sandbox](https://northflank.com/pricing) is offered at zero cost in your account. Do not enable pay-as-you-go or paid resources. Create a project, then provision the included free database as MongoDB if available. Keep it private. Copy its internal MongoDB URI from Connection details. Preserve authentication and TLS options. If unavailable, use Atlas Free with an allowed host egress address. Verify availability of that address first.
 2. Connect GitHub with access to this repository. Create one combined service from main, build with the root Dockerfile, set one instance, and configure public HTTP port 3000. Use the generated HTTPS domain. Leave the Docker start command unchanged.
-3. In runtime variables map MONGODB_URI to the database URI. Set GROQ_API_KEY and optionally GROQ_MODEL. Omit LOCAL_CHAT. Set PORT to 3000. Set a health check on /api/health. Deploy. Confirm the app loads in a private browser. Never run two copies against this database. Schedule deployments outside testing sessions.
+3. In runtime variables map MONGODB_URI to the database URI. Set GROQ_API_KEY and optionally GROQ_MODEL. Set NODE_ENV to production and omit LOCAL_CHAT. Set PORT to 3000. Set a health check on /api/health. Deploy. Confirm the app loads in a private browser. Never run two copies against this database. Schedule deployments outside testing sessions.
 4. Verify on Wi-Fi and phone data. Sync your laptop clock, then run npm.cmd run probe -- https://YOUR-HOST against your own app. Repeat three times. Record timestamps and maximum observed delays. If the first delivery is late, distinguish connection setup time from steady-state delivery. A local timing result cannot establish internet performance.
 5. Watch storage usage. At a 2.7 second target interval there are about 32,000 documents/day plus indexes. Check quotas each day and do not purge required replay history during judging. If Sandbox is unavailable, a sleeping free host is only a preview and risks missing the always-live requirement.
 
 ## Code tour
 - game.js applies one outcome to the previous state. Overs use quotient and remainder, run rate uses six times runs divided by legal deliveries. Outcomes Wd and Nb add one extra only. W is a wicket with no runs. Player names are simulated shirt numbers. Every round starts with Kolkata. The chase ends at target. No real cricket data is required.
-- server.js serves the React build, MongoDB collections, bearer sessions, HTTP routes, WebSocket hub and simulator. Sessions expire after 24 hours. The browser clears its token on sign-out. Server-side revocation is a follow-up. Public reads include matches, balls, leaderboard and chat. Writes and Ask require a fan or admin. Simulate requires admin.
+- server.js serves the React build, MongoDB collections, bearer sessions, HTTP routes, WebSocket hub and simulator. Sessions expire after 24 hours. Sign-out deletes the current hashed session from MongoDB, leaving other devices signed in. Public reads include matches, balls, leaderboard and chat. Writes and Ask require a fan or admin. Simulate requires admin.
 - client.jsx stores the latest 25 balls for offline display. On first visit it requests a recent window. On reconnect it requests every delivery after the saved cursor. The service worker caches the app shell. Voice input is optional on supported browsers with microphone permission. Review the transcript before sending.
 - ai.js limits the model to approved phrases and intent labels. A cache reuses a phrase by outcome and adds the actual score for each delivery. This reduces calls but does not create unique model prose on every ball. The raw score is visible while waiting. Missing model access leaves factual score text, limited exact-question matching and production chat closed. No AI runs in the scoring path.
 - game.test.js, smoke.js and probe.js cover separate layers. The GitHub workflow runs the unit tests and build only.
@@ -61,6 +61,7 @@ The demo is the only match. Use application/json and Authorization Bearer follow
 | GET /api/health | {"status":"ok"} |
 | POST /api/auth/signup | {"email":"fan@example.org","password":"replace-me","name":"Fan"} → token and user |
 | POST /api/auth/login | email and password → token and user |
+| POST /api/auth/logout | Bearer token → current session revoked. Reusing that token returns 401 |
 | GET /api/matches | matches array under matches, including last delivery |
 | GET /api/matches/demo/balls?since=45 | balls with seq greater than 45, in order |
 | WS /ws?matchId=demo&since=45 | ball, line, board and chat events. Only ball advances the cursor |

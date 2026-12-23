@@ -22,6 +22,25 @@ async function api(path, data) {
   return json;
 }
 function App() {
+  const [leaving, setLeaving] = useState(false);
+  async function signOut() {
+    setLeaving(true);
+    try {
+      const response = await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+        signal: AbortSignal.timeout(8000),
+      });
+      // An expired or previously revoked token is already unusable.
+      if (!response.ok && response.status !== 401) throw Error("Logout failed");
+      sessionStorage.removeItem("token");
+      sessionStorage.removeItem("fan");
+      location.reload();
+    } catch {
+      say("Could not confirm sign-out. Check your connection and retry.");
+      setLeaving(false);
+    }
+  }
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
   function listen() {
     const mic = new Speech();
@@ -340,13 +359,8 @@ function App() {
             )}
           </section>
           {name ? (
-            <button
-              onClick={() => {
-                sessionStorage.clear();
-                location.reload();
-              }}
-            >
-              {name} · Sign out
+            <button disabled={leaving} onClick={signOut}>
+              {name} · {leaving ? "Signing out…" : "Sign out"}
             </button>
           ) : (
             <form

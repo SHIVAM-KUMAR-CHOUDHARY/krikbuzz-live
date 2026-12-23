@@ -8,6 +8,10 @@ import { promisify } from "node:util";
 import { delivery, next, buckets, points } from "./game.js";
 import { answer, commentary, moderate } from "./ai.js";
 
+const production = process.env.NODE_ENV === "production";
+if (production && !process.env.MONGODB_URI) {
+  throw new Error("Set MONGODB_URI in the hosting service's runtime variables.");
+}
 const mongo = await MongoClient.connect(
   process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/krikbuzz",
 );
@@ -103,8 +107,14 @@ async function auth(req, res, nextFn) {
     }));
   req.user = s && (await users.findOne({ _id: s.user }));
   if (!req.user) return fail(res, 401, "Please sign in again.");
+  req.sessionId = s._id;
   nextFn();
 }
+app.post("/api/auth/logout", auth, async (req, res) => {
+  // Revoke only the session used for this request.
+  await sessions.deleteOne({ _id: req.sessionId, user: req.user._id });
+  res.json({ signedOut: true });
+});
 const path = "/api/matches/demo";
 app.get("/api/matches", (_, res) =>
   res.json({ matches: [{ id: "demo", last }] }),
@@ -278,7 +288,7 @@ app.post(path + "/chat", auth, limit("chat", 5, 10000), async (req, res) => {
   const decision = await moderate(text).catch(() => null);
   if (decision === "BLOCK")
     return fail(res, 422, "Please keep chat respectful.");
-  if (!decision && (process.env.LOCAL_CHAT !== "1" || process.env.GROQ_API_KEY))
+  if (!decision && (production || process.env.LOCAL_CHAT !== "1" || process.env.GROQ_API_KEY))
     return fail(res, 503, "AI moderation unavailable. Try later.");
   const msg = { type: "chat", name: req.user.name, text };
   await chats.insertOne(msg);
