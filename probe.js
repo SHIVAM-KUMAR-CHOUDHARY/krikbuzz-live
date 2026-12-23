@@ -11,6 +11,9 @@ function read(from, n) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(socket + from);
     const result = [];
+    const started = Date.now();
+    let opened;
+    ws.once("open", () => { opened = Date.now(); });
     const timeout = setTimeout(() => {
       ws.terminate();
       reject(Error("Timeout"));
@@ -20,7 +23,8 @@ function read(from, n) {
       const b = JSON.parse(raw);
       if (b.type !== "ball" || result.length === n) return;
       assert.equal(b.seq, from + result.length + 1);
-      result.push({ seq: b.seq, lag: Date.now() - b.at });
+      result.push({ seq: b.seq, lag: Date.now() - b.at,
+        connectMs: opened - started, beforeOpen: b.at < opened });
       if (result.length === n) {
         clearTimeout(timeout);
         ws.close();
@@ -30,6 +34,13 @@ function read(from, n) {
   });
 }
 const all = await Promise.all(Array.from({ length: 50 }, () => read(start, 5)));
+console.log("Slowest socket opening (ms)", Math.max(...all.map(r => r[0].connectMs)));
+console.table(all[0].map(({ seq }, i) => {
+  const samples = all.map(row => row[i]);
+  const delays = samples.map(s => s.lag);
+  return { seq, minMs: Math.min(...delays), maxMs: Math.max(...delays),
+    generatedBeforeSocketOpened: samples.filter(s => s.beforeOpen).length };
+}));
 const max = Math.max(...all.flat().map((x) => x.lag));
 console.log("50 clients × 5 consecutive balls, max observed delay (ms)", max);
 const replay = await read(start + 1, 5);

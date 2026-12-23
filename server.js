@@ -31,10 +31,11 @@ await picks.createIndex(
   { round: 1, innings: 1, over: 1, user: 1 },
   { unique: true },
 );
-let last = await balls.findOne(
-  {},
-  { sort: { seq: -1 }, projection: { _id: 0 } },
-);
+// Only committed deliveries enter this window. MongoDB retains the full history.
+const windowSize = 64;
+const recent = (await balls.find({}, { projection: { _id: 0 } })
+  .sort({ seq: -1 }).limit(windowSize).toArray()).reverse();
+let last = recent.at(-1);
 const app = express(),
   server = createServer(app);
 const hub = new WebSocketServer({ server, path: "/ws", maxPayload: 2048 });
@@ -151,6 +152,17 @@ hub.on("connection", async (ws, req) => {
   const high = last?.seq || 0;
   if (q.get("matchId") !== "demo" || since < 0 || since > high)
     return ws.close(1008);
+  // No database round trip when a fan is already up to date.
+  if (since === high) return;
+  const missing = high - since;
+  if (missing <= recent.length) {
+    const replay = recent.slice(-missing);
+    if (replay.every((b, i) => b.seq === since + i + 1)) {
+      // Synchronous sends queue these frames before the next live tick.
+      for (const b of replay) send(ws, b);
+      return;
+    }
+  }
   // Buffer live events before awaiting Mongo. Drain only after replay.
   ws.pending = [];
   try {
@@ -241,12 +253,21 @@ async function tick() {
   const options = [0, 0, 0, 1, 1, 1, 2, 2, 3, 4, 4, 6, "W", "Wd", "Nb"];
   const b = delivery(last, options[Math.floor(Math.random() * options.length)]);
   await balls.insertOne({ ...b });
+  const writtenAt = Date.now();
   last = b;
+  recent.push(b);
+  if (recent.length > windowSize) recent.shift();
   broadcast(b);
+  const writeMs = writtenAt - b.at;
+  if (hub.clients.size || writeMs >= 500) {
+    console.log("Ball", b.seq, "Mongo write ms", writeMs,
+      "broadcast queue ms", Date.now() - writtenAt, "sockets", hub.clients.size);
+  }
   commentary(b)
     .then(async (line) => {
       if (!line) return;
       await balls.updateOne({ seq: b.seq }, { $set: { line } });
+      b.line = line;
       broadcast({ type: "line", seq: b.seq, line });
     })
     .catch((e) => console.warn(e.message));
