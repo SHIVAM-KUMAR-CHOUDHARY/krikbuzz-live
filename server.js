@@ -50,7 +50,11 @@ const derive = (password, salt) =>
     p: 3,
     maxmem: 64 * 1024 * 1024,
   });
-app.get("/api/health", (_, res) => res.json({ status: "ok" }));
+app.get("/api/health", (_, res) => {
+  res.set("Cache-Control", "no-store");
+  res.set("X-Server-Time", String(Date.now()));
+  res.json({ status: "ok" });
+});
 app.use("/api/auth", rateLimit({ windowMs: 60000, limit: 30 }));
 app.post(["/api/auth/signup", "/api/auth/login"], async (req, res) => {
   const { email, password, name } = req.body || {},
