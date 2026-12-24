@@ -5,7 +5,7 @@ import { MongoClient } from "mongodb";
 import { createServer } from "node:http";
 import { randomBytes, scrypt, timingSafeEqual, createHash } from "node:crypto";
 import { promisify } from "node:util";
-import { delivery, next, buckets, points } from "./game.js";
+import { delivery, predictionTarget, buckets, points } from "./game.js";
 import { answer, commentary, moderate } from "./ai.js";
 
 const production = process.env.NODE_ENV === "production";
@@ -220,15 +220,13 @@ app.post(path + "/predictions", auth, (req, res) =>
       over > 5
     )
       return fail(res, 400, "Invalid prediction");
-    const n = next(last);
-    if (
-      innings !== n.innings ||
-      over < n.over ||
-      over > n.over + Number(Boolean(last && !last.complete && !last.end))
-    )
+    const n = predictionTarget(last);
+    if (req.body.round !== undefined && req.body.round !== n.round)
+      return fail(res, 409, "This round has ended.");
+    if (last && !last.end && innings === last.innings && over === last.over)
+      return fail(res, 409, "This over has already started.");
+    if (innings !== n.innings || over !== n.over)
       return fail(res, 409, "Prediction window closed");
-    if (last && !last.end && over === last.over)
-      return fail(res, 409, "Over started");
     const pick = {
       round: n.round,
       innings,
@@ -342,15 +340,26 @@ app.post(path + "/ask", auth, limit("ask", 10, 60000), async (req, res) => {
   res.json({ answer: await answer(question, rows), seq: rows.at(-1).seq });
 });
 app.use((err, req, res, nextFn) => {
-  if (err.code === 11000)
-    return fail(res, 409, "Email or prediction already registered.");
+  if (err.code === 11000) {
+    if (req.path === path + "/predictions")
+      return fail(res, 409, "You have already submitted a prediction for this over.");
+    if (req.path === "/api/auth/signup")
+      return fail(res, 409, "Email already registered.");
+    return fail(res, 409, "Duplicate record.");
+  }
   if (err.status === 400) return fail(res, 400, "Invalid JSON");
   console.error(err.name);
   fail(res, 500, "Request failed");
 });
 await settle(last);
 if (!last) await tick();
-server.listen(process.env.PORT || 3000, () => console.log("Krikbuzz ready"));
-setInterval(() => serial(tick).catch((e) =>
-  console.error("Tick failed after", last?.seq, e.name, e.code, e.codeName)
-), 2700);
+// The integration test starts a private server on a random port with a fixed score.
+const fixture = process.env.NODE_ENV === "test" && process.env.PORT === "0";
+if (fixture) {
+  server.listen(0, "127.0.0.1", () => process.send?.({ port: server.address().port }));
+} else {
+  server.listen(process.env.PORT || 3000, () => console.log("Krikbuzz ready"));
+  setInterval(() => serial(tick).catch((e) =>
+    console.error("Tick failed after", last?.seq, e.name, e.code, e.codeName)
+  ), 2700);
+}

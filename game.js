@@ -17,6 +17,12 @@ export function next(b) {
     over: b.over + Number(b.complete),
   };
 }
+// Even a wide or no-ball opens the over and locks its predictions.
+export function predictionTarget(last) {
+  const target = next(last);
+  if (last && !last.end && !last.complete) target.over++;
+  return target;
+}
 export function delivery(prev, outcome) {
   const { round, innings, over } = next(prev);
   const p = prev && !prev.end ? prev : {};

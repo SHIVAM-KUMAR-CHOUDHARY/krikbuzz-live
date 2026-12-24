@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { next, buckets } from "./game";
+import { predictionTarget, buckets } from "./game";
 const feedLimit = 25;
 const base = "/api/matches/demo";
 let token = sessionStorage.token;
@@ -192,8 +192,7 @@ function App() {
       return false;
     }
   }
-  const n = next(b);
-  if (b && !b.end && !b.complete) n.over++;
+  const n = predictionTarget(b);
   const current = feed.filter(
     (x) => x.round === b.round && x.innings === b.innings && x.over === b.over,
   );
