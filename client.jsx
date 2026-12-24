@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { next, buckets } from "./game";
+const feedLimit = 25;
 const base = "/api/matches/demo";
 let token = sessionStorage.token;
 async function api(path, data) {
@@ -85,11 +86,13 @@ function App() {
         const { matches } = await api("/api/matches");
         if (stopped) return;
         expected = matches[0].last.seq;
-        if (!seq || seq > expected) {
-          setFeed([]);
-          seq = Math.max(0, expected - 25);
-        }
-        count = seq && localStorage.feed ? expected - seq : 0;
+        // Only a short gap needs a full replay. Keep the saved score visible
+        // until the latest window has arrived, then render it in one update.
+        const gap = expected - seq;
+        const reset = !seq || gap < 0 || gap > feedLimit;
+        count = reset ? 0 : gap;
+        let pending = reset ? [] : null;
+        if (reset) seq = Math.max(0, expected - feedLimit);
         socket = new WebSocket(
           (location.protocol === "https:" ? "wss://" : "ws://") +
             location.host +
@@ -115,10 +118,12 @@ function App() {
             .catch(() => say("Chat unavailable"));
         };
         socket.onclose = () => {
+          if (pending) seq = 0;
           clearTimeout(watch);
           if (!stopped) retry();
         };
         socket.onmessage = (e) => {
+          if (stopped) return;
           const x = JSON.parse(e.data);
           if (x.type === "ball") {
             if (x.seq <= seq) return;
@@ -128,7 +133,18 @@ function App() {
             watch = setTimeout(() => socket.close(), 9500);
             if (seq >= expected)
               status(count ? "Live · recovered " + count : "Live");
-            setFeed((old) => [...old, x].slice(-25));
+            if (pending) {
+              pending.push(x);
+              if (seq === expected) {
+                setFeed(pending);
+                pending = null;
+              }
+            } else setFeed((old) => [...old, x].slice(-feedLimit));
+          }
+          if (x.type === "line" && pending) {
+            const ball = pending.find(y => y.seq === x.seq);
+            if (ball) ball.line = x.line;
+            return;
           }
           if (x.type === "line")
             setFeed((old) =>
