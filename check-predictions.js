@@ -19,7 +19,7 @@ async function stop() {
 }
 async function start() {
   child = fork(new URL("./server.js", import.meta.url), [], {
-    env: { ...process.env, NODE_ENV: "test", PORT: "0", MONGODB_URI: url, GROQ_API_KEY: "" },
+    env: { ...process.env, NODE_ENV: "test", PORT: "0", MONGODB_URI: url, GEMINI_API_KEY: "" },
   });
   const [msg] = await once(child, "message", { signal: AbortSignal.timeout(10000) });
   base = "http://127.0.0.1:" + msg.port + "/api";

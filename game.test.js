@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { delivery, points, next } from "./game.js";
-import { answer } from "./ai.js";
+delete process.env.GEMINI_API_KEY;
+const { answer } = await import("./ai.js");
 test("extras count without advancing the over", () => {
   let b = delivery(null, "Wd");
   assert.equal(b.overs, "0.0");

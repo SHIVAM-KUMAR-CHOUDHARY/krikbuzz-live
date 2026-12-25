@@ -322,7 +322,7 @@ app.post(path + "/chat", auth, limit("chat", 5, 10000), async (req, res) => {
   const decision = await moderate(text).catch(() => null);
   if (decision === "BLOCK")
     return fail(res, 422, "Please keep chat respectful.");
-  if (!decision && (production || process.env.LOCAL_CHAT !== "1" || process.env.GROQ_API_KEY))
+  if (!decision && (production || process.env.LOCAL_CHAT !== "1" || process.env.GEMINI_API_KEY))
     return fail(res, 503, "AI moderation unavailable. Try later.");
   const msg = { type: "chat", name: req.user.name, text };
   await chats.insertOne(msg);
