@@ -1,4 +1,4 @@
-const key = process.env.GROQ_API_KEY;
+const key = process.env.GROQ_API_KEY?.trim();
 const cache = new Map();
 async function choose(task, input, options) {
   if (!key) return null;
@@ -67,6 +67,23 @@ export async function commentary(b) {
   }
   return line ? line + " · " + b.team + " " + b.total + "/" + b.wickets : null;
 }
+const direct = new Map([
+  ["score", "score"],
+  ["what is the score", "score"],
+  ["current score", "score"],
+  ["what is the current score", "score"],
+  ["run rate", "rate"],
+  ["what is the run rate", "rate"],
+  ["current run rate", "rate"],
+  ["how many wickets", "wickets"],
+  ["how many wickets have fallen", "wickets"],
+  ["wickets", "wickets"],
+  ["target", "target"],
+  ["what is the target", "target"],
+  ["top scorer", "top"],
+  ["who is the top scorer", "top"],
+]);
+
 export async function answer(question, rows) {
   const b = rows.at(-1);
   const no = "I can't answer that from the stored deliveries.";
@@ -96,6 +113,10 @@ export async function answer(question, rows) {
     " on " +
     top +
     " runs.";
+  // Exact questions have a known answer. Save model calls for other wording.
+  const q = question.toLowerCase().trim().replace(/[?.!]+$/, "").trim()
+    .replace(/\s+/g, " ");
+  if (direct.has(q)) return facts[direct.get(q)];
   let intent;
   try {
     intent = await choose(
@@ -103,18 +124,8 @@ export async function answer(question, rows) {
       question,
       [...Object.keys(facts), "unknown"],
     );
-  } catch {}
-  if (!intent) {
-    const q = question.toLowerCase().replace(/[?.!]/g, "").trim();
-    intent = {
-      "who is the top scorer": "top",
-      "top scorer": "top",
-      score: "score",
-      "what is the score": "score",
-      "run rate": "rate",
-      "how many wickets": "wickets",
-      target: "target",
-    }[q];
+  } catch {
+    return no;
   }
   return Object.hasOwn(facts, intent) ? facts[intent] : no;
 }
