@@ -1,5 +1,32 @@
 # KrikBuzz Live
+
+[Live app](https://krikbuzz-live-production-1f202f52.up.railway.app) · [GitHub repository](https://github.com/SHIVAM-KUMAR-CHOUDHARY/krikbuzz-live) · [Architecture](./ARCHITECTURE.md)
+
 A 20-over, two-innings cricket simulator built with MongoDB, Express, React and Node 24. Open two screens and press **Test reconnect** on one. After eight seconds, compare the delivery IDs. A wide changes the score but leaves the legal ball count unchanged.
+
+## Reviewer guide and test logins
+
+1. Open the live app in a private window. Watch the score, open Scorecard and note the most recent delivery number.
+2. Choose **Sign up**, enter the name Fan One, use a unique address such as fan-one-48219@example.com and choose a new 8–128 character test password. Sign out and use **Login** with those same details. No shared account is required.
+3. Register Fan Two in another browser profile with a different email. Send a friendly message, predict the next over and check Ranks once it finishes. Ask "Who is the top scorer?" and compare with the scorecard.
+4. Fan accounts cannot simulate deliveries. For admin testing use a separate local database and follow step 6 below. Production credentials are private.
+
+## Feature status
+
+| Area | Implementation and limits |
+|---|---|
+| Accounts | Server checks bearer sessions and fan/admin roles. |
+| Match | Continuous T20 simulation under ID `demo`, ten teams, saved toss, scorecard, results and fixtures. |
+| Realtime | Sequenced WebSocket delivery, ordered replay and a 50-client probe. Latency depends on deployment. |
+| Predictions | One choice per fan per over. Lock on the first delivery. Exact earns 10 and adjacent earns 3. |
+| Chat | Five messages per ten seconds per user. Blocked text returns 422 and suspended accounts receive 403 on subsequent requests. |
+| AI | Gemini-assisted phrase selection, local fallback, moderation and questions grounded in stored deliveries. Cached wording can repeat. |
+| Client | Mobile navigation, desktop dashboard, dark theme, offline snapshot and voice input where supported. |
+| Future work | Redis fan-out, push notifications and AI innings summaries. |
+
+## Simulator timing
+
+The default targets one ball every 2.4 seconds across innings and match boundaries. Keep `MATCH_BREAKS` unset or set it to `continuous` on the public demo. For longer celebrations and intervals, set `MATCH_BREAKS=long` locally and restart. That mode pauses for 60 seconds between innings and 120 seconds between matches and exceeds the competition's three-second limit.
 
 ## Run locally on Windows
 1. Install [Node 24 LTS](https://nodejs.org/en/download), [Git for Windows](https://git-scm.com/download/win) and optionally [VS Code](https://code.visualstudio.com/). Reopen PowerShell. Confirm node -v, npm.cmd -v and git --version.
@@ -43,7 +70,7 @@ flowchart LR
   Q -->|async commentary| AI
 ~~~
 
-Use one Node 24 instance with the root Dockerfile and a persistent database. Configure MONGODB_URI, NODE_ENV=production and GEMINI_API_KEY as service variables. Omit LOCAL_CHAT. Use the provided PORT and /api/health. Keep secrets out of Git. Check free space and trial credits before demos. At 2.7 seconds per ball the database can grow by about 32,000 records a day. Monitor index build space.
+Use one Node 24 instance with the root Dockerfile and a persistent database. Configure MONGODB_URI, NODE_ENV=production and GEMINI_API_KEY as service variables. Omit LOCAL_CHAT. Use the provided PORT and /api/health. Keep secrets out of Git. Check free space and trial credits before demos. At 2.4 seconds per ball the database can grow by about 36,000 records a day. Monitor index build space.
 
 The optional TRUST_PROXY_HOPS=1 setting is for a verified single reverse proxy that supplies the client address on every route. Keep it unset if direct access or different paths are possible. With no proxy trust, visitors behind a proxy may share the authentication rate limit.
 
@@ -53,6 +80,12 @@ Rejected messages stay private. Two warnings precede a 30-minute posting suspens
 
 Run `node check-chat.js` and `node check-predictions.js` with MongoDB on localhost. Each starts an isolated test server with a temporary database and removes only its own test database.
 
+## AI usage log
+
+- Development — ChatGPT helped draft and revise code for replay, scorecards, moderation, responsive layouts, simulation timing, documentation and automated tests.
+- Runtime — Gemini selects approved commentary phrases, classifies questions and screens chat. The app computes factual values from deliveries. The commentary budget is per process and shared wording reduces API calls. Each ball gets a line without waiting for a fresh Gemini response.
+- Verification — Use the unit tests, chat and prediction integration checks, smoke test and WebSocket probe described in this guide. Live provider behaviour requires a configured key.
+
 ## Credits
 
 KrikBuzz Live is a simulated cricket project by Shivam Kumar Choudhary. ChatGPT assisted with implementation, testing and documentation. Google Gemini supports classification and commentary selection. Teams, players and scores are fictional.
@@ -60,7 +93,7 @@ KrikBuzz Live is a simulated cricket project by Shivam Kumar Choudhary. ChatGPT 
 ## Code tour
 - game.js applies one outcome to the previous state. Overs use quotient and remainder, run rate uses six times runs divided by legal deliveries. Outcomes Wd and Nb add one extra only. W is a wicket with no runs. Player names are simulated shirt numbers. The simulated toss determines who bats first. The chase ends at target. No real cricket data is required.
 - server.js serves the React build, MongoDB collections, bearer sessions, HTTP routes, WebSocket hub and simulator. Sessions expire after 24 hours. Sign-out deletes the current hashed session from MongoDB, leaving other devices signed in. Public reads include matches, balls, leaderboard and chat. Writes and Ask require a fan or admin. Simulate requires admin.
-- client.jsx stores the latest 25 balls for offline display. On first visit it requests a recent window. On reconnect it replays up to 25 missed deliveries. Longer gaps load the latest 25 together. The service worker caches the app shell. Voice input is optional on supported browsers with microphone permission. Review the transcript before sending.
+- client.jsx stores the latest 25 balls for offline display. On first visit it requests a recent window. On reconnect it requests every missed delivery from the last sequence. The screen retains the latest 25 and the scorecard fetches the round if a gap remains. The service worker caches the app shell. Voice input is optional on supported browsers with microphone permission. Review the transcript before sending.
 - Gemini selects the first approved phrase for each outcome. The server rotates three approved phrases per outcome and adds the stored score and match context. Concurrent deliveries share the same pending request. A warm cache needs no more calls for these outcomes until restart. This is assisted template selection, not new model prose per ball.
 - Scoring and live broadcasts continue while commentary runs. Unavailable choices use a local “Match update” line. After a failed choice, new commentary requests pause for a minute. Cached phrases still work. Production chat requires a valid moderation decision. Provider warnings omit prompts and keys.
 - game.test.js, smoke.js and probe.js cover separate layers. The GitHub workflow runs the unit tests and build only.
@@ -94,13 +127,13 @@ Single process only. Large HTTP history reads are unpaginated. Chat throttling r
 - GET /api/matches/demo/round returns the current round up to the last committed sequence. The scorecard merges it with the live feed by sequence. Demo names map to numbered batters. Five fictional bowlers rotate for up to four overs each. The demo records a single extra for each wide or no-ball.
 - The second innings estimate uses the simulator's weighted outcomes. It counts paths that reach the target before 120 legal balls or ten wickets. It excludes ties and represents this simulation only.
 - Ask keeps the last eight replies with their delivery numbers in the current browser tab until sign-out. Voice recognition requires browser support and permission. Review the transcript before sending.
-- The theme and recent feed survive reloads. The scorecard needs an online round snapshot. For offline testing, first visit online and refresh once the service worker is active.
+- The theme and recent feed survive reloads. Open Scorecard online first. After the service worker activates, disconnect and reload the home page. Open Scorecard to see the saved round. Browser storage must be enabled.
 
 ### Fixtures and history
 
 Upcoming lists the next ten simulated T20 matches in order. A new round starts after both innings finish. Ten city teams play all 45 pairings and then repeat the pairings. The server simulates a toss and a choice of batting or fielding when the first delivery is generated. The toss determines the batting order and is stored with the deliveries. Names and squads are fictional. No external live scores or fixed start times are used.
 
-The server records the batting order with each delivery. Older Kolkata–Mumbai rounds remain unchanged, including an innings in progress at upgrade. History shows up to ten completed matches, using GET /api/matches/demo/history. Open a result for both innings.
+The server records the batting order with each delivery. Older deliveries remain in storage. An incompatible five-over round is retired on upgrade. History shows up to ten completed matches, using GET /api/matches/demo/history. Open a result for both innings.
 
 ## T20 and commentary controls
 

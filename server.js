@@ -5,7 +5,7 @@ import { MongoClient } from "mongodb";
 import { createServer } from "node:http";
 import { randomBytes, scrypt, timingSafeEqual, createHash } from "node:crypto";
 import { promisify } from "node:util";
-import { breakLeft, tossFor, openingRound, needsNewMatch, liveDelivery, predictionLimit, predictionTarget, buckets, points } from "./game.js";
+import { cadenceMs, breakLeft, tossFor, openingRound, needsNewMatch, liveDelivery, predictionLimit, predictionTarget, buckets, points } from "./game.js";
 import { registerViolation, chatStatus } from "./chat-policy.js";
 import { answer, commentary, moderate, localBlock } from "./ai.js";
 
@@ -183,7 +183,7 @@ hub.on("connection", async (ws, req) => {
   const high = last?.seq || 0;
   if (q.get("matchId") !== "demo" || since < 0 || since > high)
     return ws.close(1008);
-  if (breakLeft(last)) send(ws, intervalMessage());
+  if (pauseLeft()) send(ws, intervalMessage());
   // No database round trip when a fan is already up to date.
   if (since === high) return;
   const missing = high - since;
@@ -279,13 +279,17 @@ async function settle(b) {
   );
   broadcast({ type: "board", leaderboard: await leaderboard() });
 }
+const longBreaks = process.env.MATCH_BREAKS === "long";
+function pauseLeft() {
+  return breakLeft(last, Date.now(), longBreaks);
+}
 function intervalMessage() {
-  return { type:"interval", seq:last.seq, remainingMs:breakLeft(last) };
+  return { type:"interval", seq:last.seq, continuous:!longBreaks, remainingMs:pauseLeft() };
 }
 // Commit one simulated toss per round before generating its first outcome.
 // The unique round ID makes retries and overlapping deployments share the decision.
 async function tick() {
-  if (breakLeft(last)) {
+  if (pauseLeft()) {
     broadcast(intervalMessage());
     return null;
   }
@@ -319,7 +323,7 @@ async function tick() {
   recent.push(b);
   if (recent.length > windowSize) recent.shift();
   broadcast(b);
-  if (breakLeft(b)) broadcast(intervalMessage());
+  if (pauseLeft()) broadcast(intervalMessage());
   const writeMs = writtenAt - b.at;
   if (hub.clients.size || writeMs >= 500) {
     console.log("Ball", b.seq, "Mongo write ms", writeMs,
@@ -364,9 +368,9 @@ app.get(path + "/chat", async (_, res) =>
     ).reverse().filter(m => !localBlock(m.text)),
   }),
 );
-function rejectChat(res, status) {
+function rejectChat(res, status, blocked = false) {
   if (status.remaining) res.set("Retry-After", String(Math.ceil(status.remaining / 1000)));
-  return res.status(status.remaining ? 403 : 422).json({
+  return res.status(blocked ? 422 : 403).json({
     error: status.message, policy: status,
   });
 }
@@ -383,7 +387,7 @@ app.post(path + "/chat", auth, (req, res, next) => {
     return fail(res, 400, "Enter 1–300 characters.");
   const decision = await moderate(text).catch(() => null);
   if (decision === "BLOCK")
-    return rejectChat(res, await registerViolation(users, req.user));
+    return rejectChat(res, await registerViolation(users, req.user), true);
   if (decision !== "ALLOW" && (production || process.env.LOCAL_CHAT !== "1" || process.env.GEMINI_API_KEY))
     return fail(res, 503, "AI moderation unavailable. Try later.");
   // A different session may have triggered a suspension while Gemini was responding.
@@ -432,10 +436,13 @@ if (fixture) {
   });
   function schedule() {
     // Keep sockets alive during the interval and wake at its exact deadline.
-    const wait = breakLeft(last);
-    setTimeout(() => serial(tick).catch(e =>
-      console.error("Tick failed after", last?.seq, e.name, e.code, e.codeName)
-    ).finally(schedule), wait ? Math.min(wait, 3000) : 2700);
+    const wait = pauseLeft();
+    // Account for time spent writing the ball and settling the previous over.
+    const delay = Math.max(0, cadenceMs - (Date.now() - last.at));
+    setTimeout(() => serial(tick).then(schedule, e => {
+      console.error("Tick failed after", last?.seq, e.name, e.code, e.codeName);
+      setTimeout(schedule, cadenceMs);
+    }), wait ? Math.min(wait, 3000) : delay);
   }
   schedule();
 }

@@ -7,10 +7,12 @@ export function Scorecard({ feed }) {
   const [history, save] = useState([]);
   const [error, fail] = useState(false);
   const [retry, refresh] = useState(0);
+  const [offline, markOffline] = useState(false);
 
   useEffect(() => {
     let active = true;
     fail(false);
+    markOffline(false);
     fetch("/api/matches/demo/round", { cache: "no-store" })
       .then((r) => {
         if (!r.ok) throw Error();
@@ -20,7 +22,16 @@ export function Scorecard({ feed }) {
         if (active) x.balls[0]?.round === last.round ? save(x.balls) : fail(true);
       })
       .catch(() => {
-        if (active) fail(true);
+        if (!active) return;
+        try {
+          const cached = JSON.parse(localStorage.getItem("krik.scorecard"));
+          if (Array.isArray(cached) && cached.length && cached[0].round === last.round) {
+            save(cached);
+            markOffline(true);
+            return;
+          }
+        } catch { /* Storage may be disabled. */ }
+        fail(true);
       });
     return () => {
       active = false;
@@ -44,7 +55,18 @@ export function Scorecard({ feed }) {
         .map((x) => [x.seq, x]),
     ).values(),
   ).sort((a, b) => a.seq - b.seq);
-  if (error || !all.length || all.some((x, i) => i && x.seq !== all[i - 1].seq + 1))
+  const gap = all.some((x, i) => i && x.seq !== all[i - 1].seq + 1);
+  const ready = history[0]?.round === last.round;
+  useEffect(() => {
+    if (!ready || offline || error || !all.length) return;
+    if (gap) {
+      // A long replay can advance beyond the displayed feed. Re-fetch the round.
+      refresh(v => v+1);
+      return;
+    }
+    try { localStorage.setItem("krik.scorecard", JSON.stringify(all)); } catch {}
+  }, [ready,offline,error,gap,last.seq]);
+  if (error || !all.length || gap)
     return (
       <p>
         Full scorecard unavailable.{" "}
@@ -53,7 +75,7 @@ export function Scorecard({ feed }) {
     );
   if (!history.length || history[0].round !== last.round)
     return <p>Loading scorecard…</p>;
-  return <Innings all={all} />;
+  return <>{offline && <p role="status">Saved scorecard · through #{last.seq} <button onClick={() => refresh(retry+1)}>Retry</button></p>}<Innings all={all} /></>;
 }
 
 export function Innings({all}) {

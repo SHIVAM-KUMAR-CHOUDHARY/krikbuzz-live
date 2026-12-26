@@ -44,7 +44,7 @@ try {
   const race = await Promise.all([chat(a, "fuk"), chat(a, "idiot")]);
   assert.deepEqual(race.map(x => x.code), [422, 422]);
   assert.deepEqual(race.map(x => x.body.policy.count).sort(), [1, 2]);
-  assert.equal((await chat(a, "f.u.k")).code, 403);
+  assert.equal((await chat(a, "f.u.k")).code, 422);
   assert.equal((await chat(b, "Great bowling!")).code, 200);
   assert.equal(await db.collection("chats").countDocuments(), 1);
   await stop();

@@ -137,9 +137,11 @@ export function draw(previous) {
 }
 
 // Use the stored closing delivery so restarts cannot reset the interval.
-export function breakLeft(ball, now = Date.now()) {
+export const cadenceMs = 2400;
+export function breakLeft(ball, now = Date.now(), longBreaks = true) {
   if (!ball?.end || !Number.isFinite(ball.at) || needsNewMatch(ball)) return 0;
-  return Math.max(0, ball.at + (ball.innings === 2 ? 120000 : 60000) - now);
+  const duration = longBreaks ? (ball.innings === 2 ? 120000 : 60000) : cadenceMs;
+  return Math.max(0, ball.at + duration - now);
 }
 
 export function resultFor(ball) {

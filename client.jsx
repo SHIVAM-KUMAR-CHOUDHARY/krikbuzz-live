@@ -115,7 +115,7 @@ function MatchResult({b, interval, isLive}) {
   const synced = isLive && interval?.seq === b.seq;
   const [show, setShow] = useState(false);
   useEffect(() => {
-    if (!winner || !synced || interval.until-performance.now() < 115000) return;
+    if (!winner || !synced || (!interval.continuous && interval.until-performance.now() < 115000)) return;
     setShow(true);
     const timer = setTimeout(() => setShow(false), 4900);
     return () => clearTimeout(timer);
@@ -374,11 +374,11 @@ function App() {
         expected = snapshot.seq;
         // A different server may have reused the same sequence as the cached row.
         if (seq === expected) setFeed(old => [...old.slice(0,-1), snapshot]);
-        // Only a short gap needs a full replay. Keep the saved score visible
-        // until the latest window has arrived, then render it in one update.
-        const gap = expected - seq;
-        const reset = !seq || gap < 0 || gap > feedLimit;
-        let pending = reset ? [] : null;
+        // Only a new visitor or a replaced database starts from a recent snapshot.
+        // Reconnects validate every missed sequence, retaining a bounded display.
+        const reset = !seq || seq > expected;
+        const resumeFrom = seq;
+        let pending = reset || expected - seq > feedLimit ? [] : null;
         if (reset) seq = Math.max(0, expected - feedLimit);
         socket = new WebSocket(
           (location.protocol === "https:" ? "wss://" : "ws://") +
@@ -405,7 +405,7 @@ function App() {
             .catch(() => say("Chat unavailable"));
         };
         socket.onclose = () => {
-          if (pending) seq = 0;
+          if (pending) seq = resumeFrom;
           clearTimeout(watch);
           if (!stopped) retry();
         };
@@ -415,7 +415,7 @@ function App() {
           if (x.type === "interval") {
             clearTimeout(watch);
             watch = setTimeout(() => socket.close(), 9500);
-            setIntervalInfo({seq:x.seq, until:performance.now()+x.remainingMs});
+            setIntervalInfo({seq:x.seq, continuous:x.continuous, until:performance.now()+x.remainingMs});
             return;
           }
           if (x.type === "ball") {
@@ -431,6 +431,7 @@ function App() {
             if (seq >= expected) status("Live");
             if (pending) {
               pending.push(x);
+              if (pending.length > feedLimit) pending.shift();
               if (seq === expected) {
                 setFeed(pending);
                 pending = null;

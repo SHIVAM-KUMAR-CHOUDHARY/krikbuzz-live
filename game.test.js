@@ -177,3 +177,16 @@ test("a defence, chase and tie show the correct team and margin", () => {
   assert.deepEqual(resultFor({...b,total:153}),{winner:"Kolkata",description:"Victory by 1 wicket"});
   assert.equal(resultFor({...b,total:149}).winner,null);
 });
+
+test("continuous mode does not pause across innings or matches", () => {
+  let b;
+  for(let i=0;i<240;i++){
+    b=liveDelivery(b,()=>.4);
+    if (b.end) {
+      assert.equal(breakLeft(b,b.at,false),2400);
+      assert.equal(breakLeft(b,b.at+2400,false),0);
+      assert.equal(breakLeft(b,b.at,true),i===119 ? 60000 : 120000);
+    }
+  }
+  assert.equal(liveDelivery(b,()=>.4).round,2);
+});
