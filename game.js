@@ -1,3 +1,4 @@
+import { fixture, teamsFor } from "./fixtures.js";
 export const buckets = ["0-5", "6-10", "11+"];
 export function points(guess, runs) {
   const actual = runs <= 5 ? 0 : runs <= 10 ? 1 : 2;
@@ -37,7 +38,8 @@ export function delivery(prev, outcome) {
   const target = innings === 2 ? p.target || prev.total + 1 : null;
   const end =
     balls === 30 || wickets === 10 || Boolean(target && total >= target);
-  const team = innings === 1 ? "Kolkata" : "Mumbai";
+  const teams = prev?.round === round ? teamsFor(prev) : fixture(round);
+  const team = teams[innings - 1];
   let [a, b] = p.pair || [1, 2];
   const batter = team + " #" + a;
   if (wicket) a = wickets + 2;
@@ -50,6 +52,7 @@ export function delivery(prev, outcome) {
     round,
     innings,
     over,
+    teams,
     team,
     outcome,
     runs,

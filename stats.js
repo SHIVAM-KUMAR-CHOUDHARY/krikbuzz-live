@@ -1,3 +1,4 @@
+import { teamsFor } from "./fixtures.js";
 import { outcomes } from "./game.js";
 // Stable display names for the simulator's numbered batters and five over slots.
 const teams = {
@@ -27,11 +28,19 @@ const teams = {
     "Aman Kapoor",
     "Om Kulkarni",
   ],
+  Chennai: ["Kavin Raj","Arun Raman","Vijay Kumar","Siva Mani","Surya Dev","Vimal Balan","Naveen Das","Ajay Sekar","Sai Murali","Hari Nair","Raghu Anand"],
+  Delhi: ["Akash Malhotra","Nitin Jain","Laksh Saini","Gaurav Dua","Jai Chopra","Rajat Gill","Ved Gulati","Kunal Sethi","Rishabh Kohli","Pranav Bhatt","Lalit Garg"],
+  Bengaluru: ["Naman Shetty","Prithvi Rao","Rohan Pai","Varun Reddy","Sahil Gowda","Rahul Iyer","Vivek Hegde","Milan Bhat","Sanjay Rai","Krish Naidu","Jayant Kumar"],
+  Hyderabad: ["Charan Reddy","Akhil Rao","Ali Abbas","Anil Raj","Teja Kiran","Manoj Vasu","Salman Mir","Irfan Malik","Karthik Das","Prasad Raju","Nikhil Dev"],
+  Jaipur: ["Vikram Singh","Jay Rathore","Mohan Joshi","Nakul Jain","Ritesh Sharma","Piyush Goyal","Abhay Meena","Kamal Yadav","Aryan Gupta","Mayank Seth","Ravi Bora"],
+  Ahmedabad: ["Parth Patel","Rohan Vyas","Jatin Shah","Amit Desai","Nilesh Modi","Pratik Dave","Sagar Mehta","Anuj Gandhi","Ketan Bhatt","Vishal Rana","Viral Joshi"],
+  Lucknow: ["Abhinav Rai","Samar Pandey","Adit Mishra","Yuvraj Verma","Anas Ali","Raghav Singh","Mayur Tiwari","Shrey Gupta","Kabir Ali","Om Prakash","Vineet Pal"],
+  Chandigarh: ["Arsh Gill","Aman Brar","Raj Bedi","Simran Sandhu","Ranvir Sidhu","Manpreet Dhillon","Karan Bajwa","Harsh Sood","Armaan Mann","Gagan Chopra","Sahil Walia"],
 };
 export function player(id) {
   return id.replace(
-    /(Kolkata|Mumbai) #(\d+)/g,
-    (alias, team, n) => teams[team][n - 1] || alias,
+    /([A-Z][a-z]+) #(\d+)/g,
+    (alias, team, n) => Object.hasOwn(teams,team) ? teams[team][n - 1] || alias : alias,
   );
 }
 export function card(rows) {
@@ -51,7 +60,7 @@ export function card(rows) {
     bats.set(id, bat);
     const over = overs.get(b.over) || {
       number: b.over,
-      name: teams[b.team === "Mumbai" ? "Kolkata" : "Mumbai"][5 + b.over],
+      name: teams[teamsFor(b)[2 - b.innings]][5 + b.over],
       balls: 0,
       runs: 0,
       wickets: 0,

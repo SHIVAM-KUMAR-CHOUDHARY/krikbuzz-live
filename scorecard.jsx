@@ -1,3 +1,4 @@
+import { teamsFor } from "./fixtures.js";
 import React, { useEffect, useState } from "react";
 import { card, player } from "./stats.js";
 
@@ -6,7 +7,7 @@ export function Scorecard({ feed }) {
   const [history, save] = useState([]);
   const [error, fail] = useState(false);
   const [retry, refresh] = useState(0);
-  const [team, choose] = useState(last.innings);
+
   useEffect(() => {
     let active = true;
     fail(false);
@@ -43,11 +44,7 @@ export function Scorecard({ feed }) {
         .map((x) => [x.seq, x]),
     ).values(),
   ).sort((a, b) => a.seq - b.seq);
-  const innings = Math.min(team, last.innings);
-  const rows = all.filter((x) => x.innings === innings);
-  const b = rows.at(-1);
-  const { bats, overs, extras } = card(rows);
-  if (error || !b || all.some((x, i) => i && x.seq !== all[i - 1].seq + 1))
+  if (error || !all.length || all.some((x, i) => i && x.seq !== all[i - 1].seq + 1))
     return (
       <p>
         Full scorecard unavailable.{" "}
@@ -56,11 +53,21 @@ export function Scorecard({ feed }) {
     );
   if (!history.length || history[0].round !== last.round)
     return <p>Loading scorecard…</p>;
+  return <Innings all={all} />;
+}
+
+export function Innings({all}) {
+  const last = all.at(-1);
+  const [team, choose] = useState(last.innings);
+  const innings = Math.min(team, last.innings);
+  const rows = all.filter((x) => x.innings === innings);
+  const b = rows.at(-1);
+  const { bats, overs, extras } = card(rows);
   const max = Math.max(1, ...overs.map((x) => x.runs));
   return (
     <div className="card">
       <div className="row">
-        {["Kolkata", "Mumbai"].map((t, i) => (
+        {teamsFor(last).map((t, i) => (
           <button
             key={t}
             disabled={last.innings < i + 1}

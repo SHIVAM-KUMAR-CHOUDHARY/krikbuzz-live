@@ -125,6 +125,18 @@ const path = "/api/matches/demo";
 app.get("/api/matches", (_, res) =>
   res.json({ matches: [{ id: "demo", last }] }),
 );
+app.get(path + "/history", async (_, res) => {
+  // The simulator completes rounds in order, including a brief final-ball state.
+  const snapshot = last;
+  const end = snapshot ? snapshot.round - Number(!(snapshot.innings === 2 && snapshot.end)) : 0;
+  const projection = { _id: 0, round: 1, seq: 1, innings: 1, end: 1, team: 1, teams: 1,
+    runs: 1, total: 1, wickets: 1, over: 1, overs: 1, batter: 1, legal: 1,
+    outcome: 1, wicket: 1, at: 1 };
+  const rows = end > 0 ? await balls.find(
+    { round: { $gte: Math.max(1, end - 9), $lte: end } }, { projection },
+  ).sort({ round: 1, seq: 1 }).toArray() : [];
+  res.set("Cache-Control", "no-store").json({ balls: rows });
+});
 app.get(path + "/round", async (_, res) => {
   const snapshot = last;
   const rows = snapshot ? await balls.find(

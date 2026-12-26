@@ -1,6 +1,9 @@
+import { Badge, Upcoming } from "./upcoming";
+import { clubs, teamsFor, fixture } from "./fixtures.js";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { predictionTarget, buckets } from "./game";
+import { History } from "./history";
 import { Scorecard } from "./scorecard";
 import { player, chase } from "./stats";
 const feedLimit = 25;
@@ -252,6 +255,8 @@ function App() {
     }
   }
   const n = predictionTarget(b);
+  const sides = teamsFor(b);
+  const predictionTeam = (n.round === b?.round ? sides : fixture(n.round))[n.innings-1];
   const saved =
     pick &&
     pick.round === n.round &&
@@ -277,15 +282,13 @@ function App() {
       </header>
       <section className="hero">
         <div className="row">
-          <small>T5 DEMO &nbsp; / &nbsp; KOL vs MUM</small>
+          <small>T5 DEMO &nbsp; / &nbsp; {b ? sides.map(t=>clubs[t][0]).join(" vs ") : "Match centre"}</small>
           <small role="status">● {state}</small>
         </div>
         {b ? (
           <>
             <h2>
-              <span className={"crest c" + b.innings}>
-                {b.team.slice(0, 3).toUpperCase()}
-              </span>{" "}
+              <Badge team={b.team}/>{" "}
               {b.team} <small>· Innings {b.innings} / 2</small>
             </h2>
             <div className="row">
@@ -302,10 +305,10 @@ function App() {
               {b.end
                 ? b.target
                   ? b.total >= b.target
-                    ? "Mumbai win"
+                    ? sides[1] + " win"
                     : b.total === b.target - 1
                       ? "Tie"
-                      : "Kolkata win"
+                      : sides[0] + " win"
                   : "Innings complete"
                 : b.target
                   ? "Need " +
@@ -318,7 +321,7 @@ function App() {
             </p>
             {b.target && !b.end && (
               <div className="chance">
-                Mumbai win estimate ·{" "}
+                {b.team} win estimate ·{" "}
                 {(
                   100 * chase(b.target - b.total, 30 - b.balls, 10 - b.wickets)
                 ).toFixed(1)}
@@ -343,7 +346,7 @@ function App() {
       <div className="grid">
         <div>
           <nav>
-            {["Feed", "Scorecard", "Chat", "Ask", "Ranks"].map((t) => (
+            {["Feed", "Scorecard", "History", "Upcoming", "Chat", "Ask", "Ranks"].map((t) => (
               <button
                 key={t}
                 aria-pressed={tab === t}
@@ -356,6 +359,8 @@ function App() {
               </button>
             ))}
           </nav>
+          {tab === "Upcoming" && <Upcoming last={b} live={state.startsWith("Live")} />}
+          {tab === "History" && <History last={b} />}
           {tab === "Scorecard" && b && <Scorecard key={b.round} feed={feed} />}
           {tab === "Feed" &&
             feed
@@ -452,7 +457,7 @@ function App() {
         </div>
         <aside>
           <section className="predict">
-            <small>PREDICT / INNINGS {n.innings}</small>
+            <small>PREDICT / {predictionTeam} · INNINGS {n.innings}</small>
             {n.over <= 5 ? (
               <>
                 <h3>Runs in over {n.over}?</h3>

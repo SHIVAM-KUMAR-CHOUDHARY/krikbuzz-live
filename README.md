@@ -83,3 +83,9 @@ Single process only. Large HTTP history reads are unpaginated. Chat throttling r
 - The second innings estimate uses the simulator's weighted outcomes. It counts paths that reach the target before 30 legal balls or ten wickets. It excludes ties and represents this simulation only.
 - Ask keeps the last eight replies with their delivery numbers in the current browser tab until sign-out. Voice recognition requires browser support and permission. Review the transcript before sending.
 - The theme and recent feed survive reloads. The scorecard needs an online round snapshot. For offline testing, first visit online and refresh once the service worker is active.
+
+### Fixtures and history
+
+Upcoming lists the next ten simulated T5 matches in order. A new round starts after both innings finish. Ten city teams play all 45 pairings and then repeat with batting order reversed. Names and squads are fictional. No external live scores or fixed start times are used.
+
+The server records the batting order with each delivery. Older Kolkata–Mumbai rounds remain unchanged, including an innings in progress at upgrade. History shows up to ten completed matches, using GET /api/matches/demo/history. Open a result for both innings.
