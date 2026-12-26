@@ -76,3 +76,10 @@ Prediction windows use one-based innings and over numbers. At the first delivery
 
 ## Limitations to verify
 Single process only. Large HTTP history reads are unpaginated. Chat throttling resets on restart. A prolonged database outage needs restart/recovery testing. Delivery timing depends on the host, database and network. Commentary can repeat. Test real moderation and unsupported questions before claiming AI completion. Offline display needs a previous online visit. Browser voice availability varies. No Redis, background push or innings summary is included.
+
+## Match dashboard
+
+- GET /api/matches/demo/round returns the current round up to the last committed sequence. The scorecard merges it with the live feed by sequence. Demo names map to numbered batters. Each over has an assigned fictional bowler. The demo records a single extra for each wide or no-ball.
+- The second innings estimate uses the simulator's weighted outcomes. It counts paths that reach the target before 30 legal balls or ten wickets. It excludes ties and represents this simulation only.
+- Ask keeps the last eight replies with their delivery numbers in the current browser tab until sign-out. Voice recognition requires browser support and permission. Review the transcript before sending.
+- The theme and recent feed survive reloads. The scorecard needs an online round snapshot. For offline testing, first visit online and refresh once the service worker is active.

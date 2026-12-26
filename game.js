@@ -69,3 +69,6 @@ export function delivery(prev, outcome) {
     at: Date.now(),
   };
 }
+
+// Both simulation and the chase estimate use these same weighted outcomes.
+export const outcomes = [0, 0, 0, 1, 1, 1, 2, 2, 3, 4, 4, 6, "W", "Wd", "Nb"];

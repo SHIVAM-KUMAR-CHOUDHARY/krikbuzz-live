@@ -178,3 +178,89 @@ p {
     font-size: 11px;
   }
 }
+
+/* Match centre */
+body {
+  --paper:#fff; --ink:#102f29; --muted:#47665d; --line:#dbe4df; --accent:#d4fb66;
+  background:#f2f5f2; color:var(--ink);
+}
+body[data-theme=night] {
+  color-scheme:dark; background:#091917; --paper:#122a27; --ink:#f3f9f5;
+  --line:#36504b; --muted:#a1beb6;
+}
+main { max-width:1080px; padding:16px 22px 48px }
+header { font-size:26px }
+header button { font-size:14px }
+.brand { margin-right:auto }
+.brand i { color:#102f29 }
+.brand:before { content:""; display:inline-block; width:20px; height:20px; margin-right:7px;
+  border-radius:50%; background:linear-gradient(125deg,#dd5239 41%,white 42% 47%,#dd5239 48% 53%,white 54% 59%,#dd5239 60%) }
+section,form,button,input,article,.card { background:var(--paper); border-color:var(--line) }
+small { color:var(--muted) }
+button:hover:not(:disabled),button[aria-pressed=true],form button:first-of-type,.toast {
+  color:white; background:#155546;
+}
+button:focus-visible,input:focus-visible { outline:3px solid #649ce6; outline-offset:2px }
+.hero {
+  position:relative; isolation:isolate; overflow:hidden; padding:24px 32px; margin-bottom:20px;
+  background:radial-gradient(ellipse at 76% 120%,#268276,transparent 61%),linear-gradient(115deg,#092a27,#103f38);
+}
+.hero:before { content:""; position:absolute; inset:0; z-index:-1;
+  background:repeating-radial-gradient(ellipse at 74% 115%, transparent 0 32px,#c3ffdf15 33px 34px);
+  mask-image:linear-gradient(90deg,transparent,#000); }
+.hero h2 { display:flex; align-items:center; gap:9px; font-size:23px }
+.crest { border-radius:10px 10px 15px 15px; width:39px; height:40px; font-size:12px; color:white; border:2px solid #fff6 }
+.c1 { background:#643690; color:#ffe19d }
+.c2 { background:#1460af }
+.hero .row div { font-size:16px; font-weight:600 }
+.hero p { font-weight:600; font-size:16px }
+.chance { color:#d4fb66; margin:0 0 12px; font-size:13px }
+.grid { grid-template-columns:minmax(0,1fr) 326px; gap:18px }
+.grid>div,aside { min-width:0 }
+.grid>div,.card { background:var(--paper); border-radius:18px; padding:0 17px 16px; align-self:start }
+nav { margin:0 -6px 4px; padding:10px 0; gap:3px; border-bottom:1px solid var(--line) }
+nav button { border:none; font-size:14px; min-height:42px }
+.grid form { padding:14px 0 }
+aside form { padding:20px }
+article { flex-wrap:nowrap; gap:12px; padding:14px 2px; border-color:var(--line); font-size:15px }
+article>small, article>span { flex-shrink:0 }
+article>div { min-width:0 }
+article:last-child { border:0 }
+.predict { border-top:4px solid #a7d73c }
+.predict h3 { font-size:21px; margin-bottom:16px }
+.predict button { padding:13px 4px }
+.predict button[aria-pressed=true] { opacity:1; background:var(--accent); color:#102f29 }
+.card { padding:12px 0 }
+table { font-size:14px; border-collapse:collapse; width:100%; margin:16px 0; font-variant-numeric:tabular-nums }
+td,th { text-align:right; padding:10px 3px; border-bottom:1px solid var(--line) }
+th { color:var(--muted) }
+td:first-child,th:first-child { text-align:left }
+.bar { display:grid; grid-template-columns:42px 1fr 30px; gap:10px; align-items:center; font-size:13px; margin:8px 0 }
+.bar div { background:linear-gradient(90deg,#199581,#a7d73c); height:13px; border-radius:4px }
+@media (prefers-reduced-motion:no-preference) {
+  .strip :is(.vW,.v4,.v6):last-of-type { animation:pop .48s ease-out }
+  @keyframes pop { 45% { transform:scale(1.22); box-shadow:0 0 16px #ffffff80 } }
+}
+@media(max-width:780px) {
+  .grid { grid-template-columns:100%; gap:12px }
+  aside { grid-row:1 }
+  main { padding:8px 10px 32px }
+  header { font-size:19px; gap:4px; margin-bottom:12px }
+  header button { font-size:12px; padding:9px 7px }
+  .brand:before { display:none }
+  .brand i { font-size:10px; padding:3px }
+  .hero { padding:16px; margin-bottom:12px }
+  .hero h2 { font-size:19px }
+  .hero .row div,.hero p { font-size:14px }
+  .hero small { font-size:11px }
+  .predict,aside form { padding:12px; margin-bottom:8px }
+  .predict h3,.predict p { margin:5px 0 }
+  .grid>div { padding:0 9px 12px }
+  nav { margin:0; gap:0 }
+  nav button { font-size:12px; padding:10px 4px; flex:auto }
+  article { font-size:14px; gap:7px }
+  article>small { width:56px }
+  table { font-size:12px }
+  .strip { gap:5px }
+  .strip span { width:28px; height:28px; font-size:13px }
+}

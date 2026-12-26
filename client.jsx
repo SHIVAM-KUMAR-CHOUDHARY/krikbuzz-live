@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { predictionTarget, buckets } from "./game";
+import { Scorecard } from "./scorecard";
+import { player, chase } from "./stats";
 const feedLimit = 25;
 const base = "/api/matches/demo";
 let token = sessionStorage.token;
@@ -19,6 +21,12 @@ async function api(path, data) {
       : {},
   );
   const json = await r.json();
+  if (r.status === 401 && token && !path.startsWith("/api/auth/")) {
+    for (const k of ["token", "fan", "answers", "pick"])
+      sessionStorage.removeItem(k);
+    sessionStorage.expired = "1";
+    location.reload();
+  }
   if (!r.ok) throw Error(json.error || "Request failed");
   return json;
 }
@@ -36,6 +44,8 @@ function App() {
       if (!response.ok && response.status !== 401) throw Error("Logout failed");
       sessionStorage.removeItem("token");
       sessionStorage.removeItem("fan");
+      sessionStorage.removeItem("answers");
+      sessionStorage.removeItem("pick");
       location.reload();
     } catch {
       say("Could not confirm sign-out. Check your connection and retry.");
@@ -43,16 +53,44 @@ function App() {
     }
   }
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const [listening, hearing] = useState(false);
+  const [dark, theme] = useState(localStorage.theme === "night");
+  const [answers, record] = useState(
+    JSON.parse(sessionStorage.answers || "[]"),
+  );
+  const [pick, savePick] = useState(JSON.parse(sessionStorage.pick || "null"));
+  useEffect(() => {
+    document.body.dataset.theme = dark ? "night" : "day";
+    localStorage.theme = document.body.dataset.theme;
+  }, [dark]);
   function listen() {
-    const mic = new Speech();
-    mic.lang = "en-IN";
-    mic.onresult = (e) => {
-      document.querySelector("[name=question]").value =
-        e.results[0][0].transcript;
-      say("Review the question, then press Send.");
-    };
-    mic.onerror = () => say("Voice unavailable. Please type your question.");
-    mic.start();
+    const field = document.querySelector("[name=question]");
+    try {
+      const mic = new Speech();
+      mic.lang = "en-IN";
+      mic.onresult = (e) => {
+        if (!field?.isConnected) return;
+        field.value = e.results[0][0].transcript;
+        say("Review the question, then press Send.");
+      };
+      mic.onerror = (e) => {
+        hearing(false);
+        say(
+          {
+            "not-allowed": "Allow microphone access in site settings.",
+            "audio-capture": "Check your microphone input.",
+            network: "Speech service unreachable.",
+            "no-speech": "No speech detected.",
+          }[e.error] || "Voice unavailable. Please type your question.",
+        );
+      };
+      mic.onend = () => hearing(false);
+      mic.start();
+      hearing(true);
+    } catch {
+      hearing(false);
+      say("Unable to start voice input. Please type instead.");
+    }
   }
   const [feed, setFeed] = useState(JSON.parse(localStorage.feed || "[]"));
   const [state, status] = useState("Connecting"),
@@ -62,7 +100,17 @@ function App() {
     [tab, select] = useState("Feed");
   const [name, user] = useState(sessionStorage.fan),
     [signup, mode] = useState(false),
-    [notice, say] = useState("");
+    [notice, say] = useState(
+      sessionStorage.expired ? "Session expired. Please sign in again." : "",
+    );
+  useEffect(() => {
+    sessionStorage.removeItem("expired");
+  }, []);
+  useEffect(() => {
+    if (!notice || notice === "Sending…") return;
+    const t = setTimeout(() => say(""), 5200);
+    return () => clearTimeout(t);
+  }, [notice]);
   const b = feed.at(-1);
   useEffect(() => {
     if (paused) {
@@ -142,7 +190,7 @@ function App() {
             } else setFeed((old) => [...old, x].slice(-feedLimit));
           }
           if (x.type === "line" && pending) {
-            const ball = pending.find(y => y.seq === x.seq);
+            const ball = pending.find((y) => y.seq === x.seq);
             if (ball) ball.line = x.line;
             return;
           }
@@ -179,13 +227,24 @@ function App() {
         sessionStorage.token = token = r.token;
         user((sessionStorage.fan = r.user.name));
       }
-      say(
-        r.answer
-          ? r.answer + " · through #" + r.seq
-          : r.bucket
-            ? "Saved " + r.bucket + " for over " + r.over
-            : "",
-      );
+      if (r.answer) {
+        record((old) => {
+          const next = [
+            { question: data.question, answer: player(r.answer), seq: r.seq },
+            ...old,
+          ].slice(0, 8);
+          sessionStorage.answers = JSON.stringify(next);
+          return next;
+        });
+        say("");
+        return true;
+      }
+      if (r.bucket) {
+        const saved = { ...data, bucket: r.bucket };
+        sessionStorage.pick = JSON.stringify(saved);
+        savePick(saved);
+      }
+      say(r.bucket ? "Saved " + r.bucket + " for over " + r.over : "");
       return true;
     } catch (e) {
       say(e.message);
@@ -193,27 +252,40 @@ function App() {
     }
   }
   const n = predictionTarget(b);
+  const saved =
+    pick &&
+    pick.round === n.round &&
+    pick.innings === n.innings &&
+    pick.over === n.over
+      ? pick.bucket
+      : "";
   const current = feed.filter(
     (x) => x.round === b.round && x.innings === b.innings && x.over === b.over,
   );
   return (
     <main>
       <header>
-        <strong>
+        <strong className="brand">
           Krikbuzz <i>LIVE</i>
         </strong>
+        <button className="theme" onClick={() => theme(!dark)}>
+          {dark ? "Light" : "Dark"}
+        </button>
         <button disabled={paused} onClick={() => pause(true)}>
           Test reconnect
         </button>
       </header>
       <section className="hero">
         <div className="row">
-          <small>DEMO / KOL vs MUM</small>
+          <small>T5 DEMO &nbsp; / &nbsp; KOL vs MUM</small>
           <small role="status">● {state}</small>
         </div>
         {b ? (
           <>
             <h2>
+              <span className={"crest c" + b.innings}>
+                {b.team.slice(0, 3).toUpperCase()}
+              </span>{" "}
               {b.team} <small>· Innings {b.innings} / 2</small>
             </h2>
             <div className="row">
@@ -240,17 +312,28 @@ function App() {
                     (b.target - b.total) +
                     " from " +
                     (30 - b.balls) +
-                    " balls"
+                    (b.balls === 29 ? " ball" : " balls")
                   : "Batting first"}{" "}
               · Round {b.round}
             </p>
+            {b.target && !b.end && (
+              <div className="chance">
+                Mumbai win estimate ·{" "}
+                {(
+                  100 * chase(b.target - b.total, 30 - b.balls, 10 - b.wickets)
+                ).toFixed(1)}
+                % · Demo model
+              </div>
+            )}
             <div className="strip">
               {current.map((x) => (
                 <span key={x.seq} className={"v" + x.outcome}>
                   {x.outcome}
                 </span>
               ))}
-              <small>{b.overRuns} runs</small>
+              <small>
+                {b.overRuns} {b.overRuns === 1 ? "run" : "runs"}
+              </small>
             </div>
           </>
         ) : (
@@ -260,7 +343,7 @@ function App() {
       <div className="grid">
         <div>
           <nav>
-            {["Feed", "Chat", "Ask", "Ranks"].map((t) => (
+            {["Feed", "Scorecard", "Chat", "Ask", "Ranks"].map((t) => (
               <button
                 key={t}
                 aria-pressed={tab === t}
@@ -273,6 +356,7 @@ function App() {
               </button>
             ))}
           </nav>
+          {tab === "Scorecard" && b && <Scorecard key={b.round} feed={feed} />}
           {tab === "Feed" &&
             feed
               .slice()
@@ -287,7 +371,7 @@ function App() {
                   </small>
                   <span className={"v" + x.outcome}>{x.outcome}</span>
                   <div>
-                    {x.batter}
+                    {player(x.batter)}
                     <br />
                     <small>
                       {x.line || x.team + " " + x.total + "/" + x.wickets}
@@ -307,6 +391,7 @@ function App() {
             ))}
           {["Chat", "Ask"].includes(tab) && (
             <form
+              key={tab}
               onSubmit={async (e) => {
                 e.preventDefault();
                 const f = e.target;
@@ -327,11 +412,28 @@ function App() {
               </label>
               <button disabled={!name}>Send</button>{" "}
               {tab === "Ask" && Speech && (
-                <button type="button" onClick={listen}>
-                  Use microphone
+                <button type="button" disabled={listening} onClick={listen}>
+                  {listening ? "Listening…" : "Use microphone"}
                 </button>
               )}
             </form>
+          )}
+          {tab === "Ask" && (
+            <div aria-live="polite">
+              {answers.length ? (
+                answers.map((x, i) => (
+                  <article key={i}>
+                    <div>
+                      <strong>{x.question}</strong>
+                      <p>{x.answer}</p>
+                      <small>Through #{x.seq}</small>
+                    </div>
+                  </article>
+                ))
+              ) : (
+                <p>Ask about the score, wickets, run rate or top scorer.</p>
+              )}
+            </div>
           )}
           {tab === "Chat" &&
             (chat.length ? (
@@ -349,7 +451,7 @@ function App() {
             ))}
         </div>
         <aside>
-          <section>
+          <section className="predict">
             <small>PREDICT / INNINGS {n.innings}</small>
             {n.over <= 5 ? (
               <>
@@ -358,7 +460,8 @@ function App() {
                   {buckets.map((bucket) => (
                     <button
                       key={bucket}
-                      disabled={!name || !state.startsWith("Live")}
+                      aria-pressed={saved === bucket}
+                      disabled={!!saved || !name || !state.startsWith("Live")}
                       onClick={() =>
                         act(base + "/predictions", { ...n, bucket })
                       }
@@ -367,7 +470,14 @@ function App() {
                     </button>
                   ))}
                 </div>
-                <p>Exact +10 · Adjacent +3</p>
+                <p>
+                  {saved
+                    ? "Saved · " + saved + " runs"
+                    : !name
+                      ? "Sign in to predict"
+                      : "Choose before the first delivery"}
+                </p>
+                <small>Exact +10 · Adjacent +3</small>
               </>
             ) : (
               <p>Final over in progress</p>

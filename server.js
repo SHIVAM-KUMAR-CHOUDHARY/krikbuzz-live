@@ -5,7 +5,7 @@ import { MongoClient } from "mongodb";
 import { createServer } from "node:http";
 import { randomBytes, scrypt, timingSafeEqual, createHash } from "node:crypto";
 import { promisify } from "node:util";
-import { delivery, predictionTarget, buckets, points } from "./game.js";
+import { outcomes, delivery, predictionTarget, buckets, points } from "./game.js";
 import { answer, commentary, moderate } from "./ai.js";
 
 const production = process.env.NODE_ENV === "production";
@@ -125,6 +125,14 @@ const path = "/api/matches/demo";
 app.get("/api/matches", (_, res) =>
   res.json({ matches: [{ id: "demo", last }] }),
 );
+app.get(path + "/round", async (_, res) => {
+  const snapshot = last;
+  const rows = snapshot ? await balls.find(
+    { round: snapshot.round, seq: { $lte: snapshot.seq } },
+    { projection: { _id: 0, line: 0 } },
+  ).sort({ seq: 1 }).toArray() : [];
+  res.set("Cache-Control", "no-store").json({ balls: rows });
+});
 const cursor = (x) =>
   /^\d+$/.test(x ?? "0") && Number.isSafeInteger(Number(x ?? 0))
     ? Number(x ?? 0)
@@ -253,8 +261,7 @@ async function settle(b) {
   broadcast({ type: "board", leaderboard: await leaderboard() });
 }
 async function tick() {
-  const options = [0, 0, 0, 1, 1, 1, 2, 2, 3, 4, 4, 6, "W", "Wd", "Nb"];
-  const candidate = delivery(last, options[Math.floor(Math.random() * options.length)]);
+  const candidate = delivery(last, outcomes[Math.floor(Math.random() * outcomes.length)]);
   let b = candidate;
   try {
     await balls.insertOne({ ...candidate });

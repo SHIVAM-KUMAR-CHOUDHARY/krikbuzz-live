@@ -1,4 +1,4 @@
-const cache = "krik-1";
+const cache = "krik-2";
 self.oninstall = (e) =>
   e.waitUntil(
     caches
@@ -30,3 +30,4 @@ self.onfetch = (e) => {
       .catch(() => caches.match(e.request)),
   );
 };
+self.onactivate = e => e.waitUntil(caches.delete("krik-1"));
