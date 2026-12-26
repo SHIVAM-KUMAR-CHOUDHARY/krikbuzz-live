@@ -4,6 +4,7 @@ import { delivery } from "./game.js";
 
 // This test file runs in its own Node test process. Never send a real request.
 process.env.GEMINI_API_KEY = "test-only";
+process.env.GEMINI_COMMENTARY_LIMIT = "9";
 const { answer, commentary, moderate } = await import("./ai.js");
 const first = delivery(null, "Wd");
 const rows = [first, delivery(first, 4)];
@@ -113,7 +114,7 @@ test("local updates handle over totals, last ball and a winning wide", async t =
   while (!b.end) b = delivery(b, 0);
   assert.match(await ai.commentary(b), /Innings complete$/);
   b = delivery(b, 1);
-  while (b.balls < 29) b = delivery(b, 0);
+  while (b.balls < 119) b = delivery(b, 0);
   assert.match(await ai.commentary(b), /Need 1 from 1 ball$/);
   assert.equal(await ai.commentary(delivery(b, "Wd")), "Match update: Wide called · Mumbai 2/0 · Target reached");
 });
@@ -131,4 +132,24 @@ test("weather and winner forecasts never use a match fact or call a model", asyn
   assert.equal(await answer("What is the weather?", rows), refusal);
   assert.equal(await answer("Who will win?", rows), refusal);
   assert.equal(request.mock.callCount(), 0);
+});
+
+test("automatic commentary respects zero and counts failed attempts against the limit", async t => {
+  t.mock.method(console, "warn", () => {});
+  const request = t.mock.method(globalThis, "fetch", async () => Response.json({ candidates: [] }));
+  const clock = t.mock.method(Date, "now", () => 1);
+  try {
+    process.env.GEMINI_COMMENTARY_LIMIT = "0";
+    const local = await import("./ai.js?off");
+    assert.match(await local.commentary(first), /Kolkata 1\/0/);
+    assert.equal(request.mock.callCount(), 0);
+    process.env.GEMINI_COMMENTARY_LIMIT = "1";
+    const limited = await import("./ai.js?capped");
+    await limited.commentary(first);
+    clock.mock.mockImplementation(() => 70000);
+    await limited.commentary(delivery(first, 6));
+    assert.equal(request.mock.callCount(), 1);
+  } finally {
+    process.env.GEMINI_COMMENTARY_LIMIT = "9";
+  }
 });

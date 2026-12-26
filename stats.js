@@ -1,6 +1,6 @@
 import { teamsFor } from "./fixtures.js";
-import { outcomes } from "./game.js";
-// Stable display names for the simulator's numbered batters and five over slots.
+import { outcomes, legacyOutcomes } from "./game.js";
+// Stable display names for the simulator's numbered batters and five rotating bowlers.
 const teams = {
   Kolkata: [
     "Arjun Sen",
@@ -60,7 +60,7 @@ export function card(rows) {
     bats.set(id, bat);
     const over = overs.get(b.over) || {
       number: b.over,
-      name: teams[teamsFor(b)[2 - b.innings]][5 + b.over],
+      name: teams[teamsFor(b)[2 - b.innings]][6 + (b.over - 1) % 5],
       balls: 0,
       runs: 0,
       wickets: 0,
@@ -74,20 +74,33 @@ export function card(rows) {
 }
 
 // Exact probability under the demo draw, excluding ties. Extras consume no legal ball.
-const memo = new Map();
-export function chase(need, left, wickets) {
+// Incremental rows avoid recursive calls and string-keyed caches on phones.
+// For each runs-needed value, store every combination of balls and wickets.
+const tables = new Map();
+export function chase(need, left, wickets, format = 20) {
   if (need <= 0) return 1;
   if (left <= 0 || wickets <= 0) return 0;
-  const id = [need, left, wickets].join("/");
-  if (memo.has(id)) return memo.get(id);
-  let total = 0;
-  for (const outcome of outcomes) {
-    if (outcome === "W") total += chase(need, left - 1, wickets - 1);
-    else if (typeof outcome === "number")
-      total += chase(need - outcome, left - 1, wickets);
-    else total += chase(need - 1, left, wickets);
+  const pool = format === 5 ? legacyOutcomes : outcomes;
+  const stride = format * 6 + 1;
+  if (!tables.has(format)) {
+    const counts = new Map();
+    for (const value of pool) counts.set(value, (counts.get(value) || 0) + 1);
+    const scoring = [...counts].filter(([v]) => typeof v === "number" && v > 0);
+    tables.set(format, { rows: [new Float64Array(stride * 11).fill(1)], scoring,
+      dots: counts.get(0), extras: counts.get("Nb") + counts.get("Wd"), outs: counts.get("W") });
   }
-  const prob = total / outcomes.length;
-  memo.set(id, prob);
-  return prob;
+  const { rows, scoring, dots, extras, outs } = tables.get(format);
+  for (let r = rows.length; r <= need; r++) {
+    const row = new Float64Array(stride * 11);
+    const lower = scoring.map(([v]) => rows[Math.max(0, r - v)]);
+    for (let w = 1; w <= 10; w++) {
+      for (let i = w * stride + 1; i < (w + 1) * stride; i++) {
+        let sum = dots * row[i-1] + outs * row[i-stride-1] + extras * rows[r-1][i];
+        for (let k = 0; k < scoring.length; k++) sum += scoring[k][1] * lower[k][i-1];
+        row[i] = sum / pool.length;
+      }
+    }
+    rows.push(row);
+  }
+  return rows[need][wickets * stride + left];
 }

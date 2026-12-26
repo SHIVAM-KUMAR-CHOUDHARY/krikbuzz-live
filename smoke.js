@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { next } from "./game.js";
+import { next, predictionLimit } from "./game.js";
 const root = "http://127.0.0.1:3000/api";
 const match = "/matches/demo";
 const profile = {
@@ -37,7 +37,7 @@ if (!b.end && !b.complete) {
 }
 const pick = next(b);
 if (!b.end && !b.complete) pick.over++;
-if (pick.over <= 5) {
+if (pick.over <= predictionLimit(b)) {
   pick.bucket = "6-10";
   await post(match + "/predictions", pick, 200);
   await post(match + "/predictions", pick, 409);

@@ -41,7 +41,7 @@ const predict = (token, bucket, over = 2, round = 1) =>
 let last;
 async function append(...outcomes) {
   for (const x of outcomes) {
-    last = delivery(last, x);
+    last = delivery(last, x, {winner:"Kolkata", decision:"bat"});
     await db.collection("balls").insertOne({ ...last });
   }
 }
@@ -77,6 +77,32 @@ try {
   const { leaderboard } = await (await fetch(base + "/matches/demo/leaderboard")).json();
   assert.deepEqual(leaderboard.map(r => [r.name, r.points]), [["B", 10], ["A", 3]]);
   console.log("PASS: 7 runs, exact 10 points, adjacent 3, pending pick excluded");
+  await stop();
+  await append(...Array(102).fill(0));
+  assert.equal(last.overs, "19.0");
+  await start();
+  assert.equal((await predict(a, "11+", 20)).code, 200);
+  assert.equal((await predict(b, "11+", 21)).code, 400);
+  console.log("PASS: accepts over 20 and rejects over 21");
+  await stop();
+  const old = {...last, seq:last.seq+1, round:2, innings:2, maxOvers:5, balls:10, overs:"1.4", over:2, toss:null};
+  await db.collection("balls").insertOne({...old});
+  await start();
+  const snapshot = async () => (await (await fetch(base + "/matches")).json()).matches[0].last;
+  const fresh = await snapshot();
+  assert.deepEqual([fresh.round,fresh.seq,fresh.innings,fresh.maxOvers],[3,old.seq+1,1,20]);
+  const opening = await db.collection("matchTosses").findOne({_id:fresh.round});
+  assert.deepEqual(opening.toss,fresh.toss);
+  assert.ok(opening.at <= fresh.at);
+  assert.equal(fresh.toss.winner, fresh.teams[fresh.toss.decision==="bat" ? 0 : 1]);
+  assert.equal((await db.collection("balls").findOne({seq:old.seq})).maxOvers,5);
+  await stop();
+  await start();
+  const resumed = await snapshot();
+  assert.equal(resumed.seq,fresh.seq);
+  assert.equal(await db.collection("matchTosses").countDocuments(),1);
+  assert.deepEqual(resumed.toss,fresh.toss);
+  console.log("PASS: saved five-over chase retired, T20 toss survives restart");
 } finally {
   await stop();
   try { await db.dropDatabase(); } finally { await mongo.close(); }

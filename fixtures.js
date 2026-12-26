@@ -1,4 +1,4 @@
-// The order is part of the schedule. The first entry in each fixture bats first.
+// The fixture gives the pairing. The opening toss sets the actual batting order.
 export const clubs = {
   Kolkata: ["KOL", "#653d90"],
   Mumbai: ["MUM", "#185ca6"],

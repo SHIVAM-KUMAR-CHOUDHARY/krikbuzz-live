@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { oversFor } from "./game.js";
 import { Innings } from "./scorecard";
 import { completedMatches } from "./results.js";
 
@@ -51,7 +52,7 @@ export function Results({ matches }) {
       <h2>Match history</h2>
       <small>
         Last {matches.length} completed{" "}
-        {matches.length === 1 ? "match" : "matches"} · T5 demo
+        {matches.length === 1 ? "match" : "matches"}
       </small>
       <details className="wins">
       <summary>Wins by team and ties</summary>
@@ -71,7 +72,7 @@ export function Results({ matches }) {
             onClick={() => expand(open === round ? null : round)}
           >
             <div className="row">
-              <small>Round {round}</small>
+              <small>Round {round} · T{oversFor(first)}</small>
               <small>
                 {new Date(second.at).toLocaleString("en-IN", {
                   day: "numeric",
@@ -94,7 +95,10 @@ export function Results({ matches }) {
               <small>{open === round ? "Close −" : "Scorecard +"}</small>
             </div>
           </button>
-          {open === round && <Innings all={balls} />}
+          {open === round && <>
+            {first.toss && <p className="pastToss">{first.toss.winner} won the toss and decided to {first.toss.decision}.</p>}
+            <Innings all={balls} />
+          </>}
         </div>
       ))}
     </div>

@@ -5,7 +5,7 @@ import { MongoClient } from "mongodb";
 import { createServer } from "node:http";
 import { randomBytes, scrypt, timingSafeEqual, createHash } from "node:crypto";
 import { promisify } from "node:util";
-import { outcomes, delivery, predictionTarget, buckets, points } from "./game.js";
+import { breakLeft, tossFor, openingRound, needsNewMatch, liveDelivery, predictionLimit, predictionTarget, buckets, points } from "./game.js";
 import { registerViolation, chatStatus } from "./chat-policy.js";
 import { answer, commentary, moderate, localBlock } from "./ai.js";
 
@@ -126,17 +126,20 @@ app.post("/api/auth/logout", auth, async (req, res) => {
 });
 const path = "/api/matches/demo";
 app.get("/api/matches", (_, res) =>
-  res.json({ matches: [{ id: "demo", last }] }),
+  res.set("Cache-Control","no-store").json({ format:"T20", matches: [{ id: "demo", last }] }),
 );
 app.get(path + "/history", async (_, res) => {
-  // The simulator completes rounds in order, including a brief final-ball state.
+  // Select completed rounds only. An upgrade can leave a partial round in storage.
   const snapshot = last;
   const end = snapshot ? snapshot.round - Number(!(snapshot.innings === 2 && snapshot.end)) : 0;
-  const projection = { _id: 0, round: 1, seq: 1, innings: 1, end: 1, team: 1, teams: 1,
+  const projection = { _id: 0, round: 1, maxOvers: 1, toss: 1, seq: 1, innings: 1, end: 1, team: 1, teams: 1,
     runs: 1, total: 1, wickets: 1, over: 1, overs: 1, batter: 1, legal: 1,
     outcome: 1, wicket: 1, at: 1 };
-  const rows = end > 0 ? await balls.find(
-    { round: { $gte: Math.max(1, end - 9), $lte: end } }, { projection },
+  const finished = end > 0 ? await balls.find(
+    { round: { $lte:end }, innings:2, end:true }, { projection:{ _id:0, round:1 } }
+  ).sort({round:-1, seq:-1}).limit(10).toArray() : [];
+  const rows = finished.length ? await balls.find(
+    { round: { $in:finished.map(row => row.round) } }, { projection },
   ).sort({ round: 1, seq: 1 }).toArray() : [];
   res.set("Cache-Control", "no-store").json({ balls: rows });
 });
@@ -180,6 +183,7 @@ hub.on("connection", async (ws, req) => {
   const high = last?.seq || 0;
   if (q.get("matchId") !== "demo" || since < 0 || since > high)
     return ws.close(1008);
+  if (breakLeft(last)) send(ws, intervalMessage());
   // No database round trip when a fan is already up to date.
   if (since === high) return;
   const missing = high - since;
@@ -240,7 +244,7 @@ app.post(path + "/predictions", auth, (req, res) =>
       ![1, 2].includes(innings) ||
       !Number.isInteger(over) ||
       over < 1 ||
-      over > 5
+      over > predictionLimit(last)
     )
       return fail(res, 400, "Invalid prediction");
     const n = predictionTarget(last);
@@ -275,8 +279,26 @@ async function settle(b) {
   );
   broadcast({ type: "board", leaderboard: await leaderboard() });
 }
+function intervalMessage() {
+  return { type:"interval", seq:last.seq, remainingMs:breakLeft(last) };
+}
+// Commit one simulated toss per round before generating its first outcome.
+// The unique round ID makes retries and overlapping deployments share the decision.
 async function tick() {
-  const candidate = delivery(last, outcomes[Math.floor(Math.random() * outcomes.length)]);
+  if (breakLeft(last)) {
+    broadcast(intervalMessage());
+    return null;
+  }
+  const round = openingRound(last);
+  let savedToss = null;
+  if (round !== null) {
+    const opening = await db.collection("matchTosses").findOneAndUpdate(
+      { _id:round }, { $setOnInsert: { toss:tossFor(round), at:Date.now() } },
+      { upsert:true, returnDocument:"after", includeResultMetadata:false }
+    );
+    savedToss = opening.toss;
+  }
+  const candidate = liveDelivery(last, Math.random, savedToss);
   let b = candidate;
   try {
     await balls.insertOne({ ...candidate });
@@ -286,6 +308,10 @@ async function tick() {
     if (err.code !== 11000 || err.keyPattern?.seq !== 1) throw err;
     b = await balls.findOne({ seq: candidate.seq }, { projection: { _id: 0 } });
     if (!b || b.type !== "ball" || b.matchId !== candidate.matchId) throw err;
+    if (needsNewMatch(b)) {
+      console.error("Another server is writing incompatible scores. Stop the old KrikBuzz server and restart.");
+      throw Error("Conflicting legacy writer");
+    }
     console.warn("Recovered committed ball", b.seq);
   }
   const writtenAt = Date.now();
@@ -293,6 +319,7 @@ async function tick() {
   recent.push(b);
   if (recent.length > windowSize) recent.shift();
   broadcast(b);
+  if (breakLeft(b)) broadcast(intervalMessage());
   const writeMs = writtenAt - b.at;
   if (hub.clients.size || writeMs >= 500) {
     console.log("Ball", b.seq, "Mongo write ms", writeMs,
@@ -311,7 +338,7 @@ async function tick() {
 }
 app.post(path + "/simulate", auth, (req, res) =>
   req.user.role === "admin"
-    ? serial(tick).then((b) => res.json(b))
+    ? serial(tick).then(b => b ? res.json(b) : fail(res,409,last.innings === 2 ? "Next match starts after the two-minute break." : "Innings break in progress."))
     : fail(res, 403, "Admin only"),
 );
 const limits = new Map();
@@ -392,14 +419,23 @@ app.use((err, req, res, nextFn) => {
   fail(res, 500, "Request failed");
 });
 await settle(last);
-if (!last) await tick();
+// Commit a valid T20 opener before serving the first snapshot.
+if (!last || needsNewMatch(last)) await tick();
 // The integration test starts a private server on a random port with a fixed score.
 const fixture = process.env.NODE_ENV === "test" && process.env.PORT === "0";
 if (fixture) {
   server.listen(0, "127.0.0.1", () => process.send?.({ port: server.address().port }));
 } else {
-  server.listen(process.env.PORT || 3000, () => console.log("Krikbuzz ready"));
-  setInterval(() => serial(tick).catch((e) =>
-    console.error("Tick failed after", last?.seq, e.name, e.code, e.codeName)
-  ), 2700);
+  server.listen(process.env.PORT || 3000, () => {
+    console.log("Krikbuzz ready on port", server.address().port);
+    console.log("T20 | 20 overs each | Match",last.round,"|",last.toss.winner,"won the toss and decided to",last.toss.decision);
+  });
+  function schedule() {
+    // Keep sockets alive during the interval and wake at its exact deadline.
+    const wait = breakLeft(last);
+    setTimeout(() => serial(tick).catch(e =>
+      console.error("Tick failed after", last?.seq, e.name, e.code, e.codeName)
+    ).finally(schedule), wait ? Math.min(wait, 3000) : 2700);
+  }
+  schedule();
 }

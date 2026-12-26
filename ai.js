@@ -1,3 +1,7 @@
+import { oversFor } from "./game.js";
+// Includes unsuccessful attempts. Zero keeps all automatic updates local.
+const budget = Number(process.env.GEMINI_COMMENTARY_LIMIT ?? 9);
+let remaining = Number.isSafeInteger(budget) && budget >= 0 ? Math.min(9, budget) : 0;
 const key = process.env.GEMINI_API_KEY?.trim();
 const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.1-flash-lite";
 const cache = new Map();
@@ -79,6 +83,7 @@ const phrases = {
 let commentaryRetry = 0;
 
 async function startRotation(outcome, options) {
+  remaining--;
   const first = await choose(
     "Select a punchy accurate cricket commentary phrase for this delivery.",
     { outcome }, options, "commentary",
@@ -95,10 +100,10 @@ export async function commentary(b) {
   const options = phrases[b.outcome];
   if (!options) return null;
   // Share the pending choice too, even if the next ball arrives before Gemini replies.
-  if (!cache.has(b.outcome) && key && Date.now() >= Math.max(retryAfter, commentaryRetry))
+  if (!cache.has(b.outcome) && remaining > 0 && key && Date.now() >= Math.max(retryAfter, commentaryRetry))
     cache.set(b.outcome, startRotation(b.outcome, options));
   const rotation = await cache.get(b.outcome);
-  const line = rotation ? options[rotation.index] : "Match update: " + options[0];
+  const line = rotation ? options[rotation.index] : "Match update: " + options[remaining ? 0 : b.seq % options.length];
   if (rotation) rotation.index = (rotation.index + 1) % options.length;
 
   let context = "";
@@ -107,7 +112,7 @@ export async function commentary(b) {
   } else if (b.complete) {
     context = " · " + b.overRuns + (b.overRuns === 1 ? " run" : " runs") + " from the over";
   } else if (b.target) {
-    const left = 30 - b.balls;
+    const left = oversFor(b) * 6 - b.balls;
     context = " · Need " + (b.target - b.total) + " from " + left + (left === 1 ? " ball" : " balls");
   }
   return line + " · " + b.team + " " + b.total + "/" + b.wickets + context;

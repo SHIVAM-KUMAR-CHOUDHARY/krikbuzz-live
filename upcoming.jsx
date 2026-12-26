@@ -15,10 +15,9 @@ export function Upcoming({ last, live }) {
     <div className="results">
       <h2>Upcoming matches</h2>
       <small>
-        {live ? "Next 10 rounds" : "Schedule from saved score"} · T5 demo ·
-        First team bats first
+        {live ? "Next 10 rounds" : "Schedule from saved score"} · T20 · Batting order decided at the toss
       </small>
-      <p>Each match starts when the previous round finishes.</p>
+      <p>The next match starts two minutes after the previous one ends.</p>
       <ol className="schedule">
         {upcoming(last.round).map(({ round, teams: [a, b] }, i) => (
           <li key={round}>

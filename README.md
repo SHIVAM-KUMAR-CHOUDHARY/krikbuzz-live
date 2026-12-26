@@ -1,5 +1,5 @@
-# Krikbuzz Live
-A five-over, two-innings cricket simulator built with MongoDB, Express, React and Node 24. Open two screens and press **Test reconnect** on one. After eight seconds, compare the delivery IDs. A wide changes the score but leaves the legal ball count unchanged.
+# KrikBuzz Live
+A 20-over, two-innings cricket simulator built with MongoDB, Express, React and Node 24. Open two screens and press **Test reconnect** on one. After eight seconds, compare the delivery IDs. A wide changes the score but leaves the legal ball count unchanged.
 
 ## Run locally on Windows
 1. Install [Node 24 LTS](https://nodejs.org/en/download), [Git for Windows](https://git-scm.com/download/win) and optionally [VS Code](https://code.visualstudio.com/). Reopen PowerShell. Confirm node -v, npm.cmd -v and git --version.
@@ -28,7 +28,7 @@ npm.cmd run probe
 
 [Open the live demo](https://krikbuzz-live-production-1f202f52.up.railway.app) · [Health check](https://krikbuzz-live-production-1f202f52.up.railway.app/api/health)
 
-On phones, **Sign up** opens registration and also offers **Sign in**. After login use **Account** to sign out. Open **Menu** below the score for the feed, scorecard, results, fixtures, chat, questions, rankings, predictions and reconnect test. Use **Predict** for quick access. On desktop, predictions and the account stay beside the match.
+On phones and desktops use **Login** or **Sign up** in the header. After login use **Account** to sign out. Open **Menu** in the bottom bar for the feed, scorecard, results, fixtures, chat, questions, rankings, predictions and reconnect test. Use **Predict** for quick access. On desktop, predictions stay beside the match.
 
 ~~~mermaid
 flowchart LR
@@ -55,10 +55,10 @@ Run `node check-chat.js` and `node check-predictions.js` with MongoDB on localho
 
 ## Credits
 
-Krikbuzz Live is a simulated cricket project by Shivam Kumar Choudhary. ChatGPT assisted with implementation, testing and documentation. Google Gemini supports classification and commentary selection. Teams, players and scores are fictional.
+KrikBuzz Live is a simulated cricket project by Shivam Kumar Choudhary. ChatGPT assisted with implementation, testing and documentation. Google Gemini supports classification and commentary selection. Teams, players and scores are fictional.
 
 ## Code tour
-- game.js applies one outcome to the previous state. Overs use quotient and remainder, run rate uses six times runs divided by legal deliveries. Outcomes Wd and Nb add one extra only. W is a wicket with no runs. Player names are simulated shirt numbers. The first scheduled team bats first. The chase ends at target. No real cricket data is required.
+- game.js applies one outcome to the previous state. Overs use quotient and remainder, run rate uses six times runs divided by legal deliveries. Outcomes Wd and Nb add one extra only. W is a wicket with no runs. Player names are simulated shirt numbers. The simulated toss determines who bats first. The chase ends at target. No real cricket data is required.
 - server.js serves the React build, MongoDB collections, bearer sessions, HTTP routes, WebSocket hub and simulator. Sessions expire after 24 hours. Sign-out deletes the current hashed session from MongoDB, leaving other devices signed in. Public reads include matches, balls, leaderboard and chat. Writes and Ask require a fan or admin. Simulate requires admin.
 - client.jsx stores the latest 25 balls for offline display. On first visit it requests a recent window. On reconnect it replays up to 25 missed deliveries. Longer gaps load the latest 25 together. The service worker caches the app shell. Voice input is optional on supported browsers with microphone permission. Review the transcript before sending.
 - Gemini selects the first approved phrase for each outcome. The server rotates three approved phrases per outcome and adds the stored score and match context. Concurrent deliveries share the same pending request. A warm cache needs no more calls for these outcomes until restart. This is assisted template selection, not new model prose per ball.
@@ -91,13 +91,21 @@ Single process only. Large HTTP history reads are unpaginated. Chat throttling r
 
 ## Match dashboard
 
-- GET /api/matches/demo/round returns the current round up to the last committed sequence. The scorecard merges it with the live feed by sequence. Demo names map to numbered batters. Each over has an assigned fictional bowler. The demo records a single extra for each wide or no-ball.
-- The second innings estimate uses the simulator's weighted outcomes. It counts paths that reach the target before 30 legal balls or ten wickets. It excludes ties and represents this simulation only.
+- GET /api/matches/demo/round returns the current round up to the last committed sequence. The scorecard merges it with the live feed by sequence. Demo names map to numbered batters. Five fictional bowlers rotate for up to four overs each. The demo records a single extra for each wide or no-ball.
+- The second innings estimate uses the simulator's weighted outcomes. It counts paths that reach the target before 120 legal balls or ten wickets. It excludes ties and represents this simulation only.
 - Ask keeps the last eight replies with their delivery numbers in the current browser tab until sign-out. Voice recognition requires browser support and permission. Review the transcript before sending.
 - The theme and recent feed survive reloads. The scorecard needs an online round snapshot. For offline testing, first visit online and refresh once the service worker is active.
 
 ### Fixtures and history
 
-Upcoming lists the next ten simulated T5 matches in order. A new round starts after both innings finish. Ten city teams play all 45 pairings and then repeat with batting order reversed. Names and squads are fictional. No external live scores or fixed start times are used.
+Upcoming lists the next ten simulated T20 matches in order. A new round starts after both innings finish. Ten city teams play all 45 pairings and then repeat the pairings. The server simulates a toss and a choice of batting or fielding when the first delivery is generated. The toss determines the batting order and is stored with the deliveries. Names and squads are fictional. No external live scores or fixed start times are used.
 
 The server records the batting order with each delivery. Older Kolkata–Mumbai rounds remain unchanged, including an innings in progress at upgrade. History shows up to ten completed matches, using GET /api/matches/demo/history. Open a result for both innings.
+
+## T20 and commentary controls
+
+New rounds allow 120 legal balls per innings. A successful chase or ten wickets ends the innings early. Wides and no-balls add one run and do not consume a ball. The simplified simulation omits free hits and other advanced rules. When the server encounters a five-over match or a missing toss, it starts the next T20 with a new toss and continues the delivery sequence. Previous deliveries and settled points remain stored. Unfinished matches are excluded from results and their pending picks remain unscored. A valid T20 resumes with its saved toss. Each new delivery records the limit so results keep their original format. T20 uses more dot balls and singles and fewer wickets per delivery than the older simulation.
+
+The phone layout includes a bottom bar and the full sidebar under Menu. A red LIVE badge marks active play. Result, innings break and offline states have separate labels. The illustrated umpire signals live boundaries, wickets, wides and no-balls. The app skips signals during initial loading and replay. Reduced motion uses a still illustration.
+
+Set GEMINI_COMMENTARY_LIMIT on the Node service or in the local .env file and restart. The default is nine automatic attempts per process, including failures. Set it to 0 for local commentary only. Each restart or additional replica gets its own allowance. Live scoring, estimates and the umpire run without Gemini. This limit excludes moderation, Ask and manual provider checks. Production chat requires a valid moderation decision. Removing the key prevents production chat from being approved. Usage outside this project can also affect the provider quota if it shares the same Google project.

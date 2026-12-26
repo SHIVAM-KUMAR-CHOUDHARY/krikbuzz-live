@@ -63,6 +63,14 @@ export function Innings({all}) {
   const rows = all.filter((x) => x.innings === innings);
   const b = rows.at(-1);
   const { bats, overs, extras } = card(rows);
+  const grouped = new Map();
+  for (const x of overs) {
+    const bowler = grouped.get(x.name) || { name:x.name, balls:0, runs:0, wickets:0 };
+    bowler.balls += x.balls;
+    bowler.runs += x.runs;
+    bowler.wickets += x.wickets;
+    grouped.set(x.name, bowler);
+  }
   const max = Math.max(1, ...overs.map((x) => x.runs));
   return (
     <div className="card">
@@ -81,7 +89,7 @@ export function Innings({all}) {
       <h3>
         {b.team} &nbsp; {b.total}/{b.wickets} · {b.overs} ov
       </h3>
-      <small>Demo names · One assigned bowler per over</small>
+      <small>Batting and bowling figures</small>
       <table>
         <thead>
           <tr>
@@ -116,10 +124,10 @@ export function Innings({all}) {
           </tr>
         </thead>
         <tbody>
-          {overs.map((x) => (
-            <tr key={x.number}>
+          {[...grouped.values()].map((x) => (
+            <tr key={x.name}>
               <td>{x.name}</td>
-              <td>{x.balls === 6 ? "1.0" : "0." + x.balls}</td>
+              <td>{Math.floor(x.balls / 6) + "." + x.balls % 6}</td>
               <td>{x.runs}</td>
               <td>{x.wickets}</td>
               <td>{x.balls ? ((6 * x.runs) / x.balls).toFixed(1) : "–"}</td>

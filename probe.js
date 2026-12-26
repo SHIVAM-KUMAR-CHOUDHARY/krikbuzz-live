@@ -8,7 +8,7 @@ import https from "node:https";
 // Use a monotonic clock even if Windows syncs its clock during the test.
 const origin = Date.now() - performance.now();
 const now = () => origin + performance.now();
-const signal = AbortSignal.timeout(60000);
+const signal = AbortSignal.timeout(190000);
 async function get(path) {
   const r = await fetch(host + "/api/" + path, { signal, cache: "no-store" });
   assert(r.ok, path + " HTTP " + r.status);
@@ -31,7 +31,7 @@ async function clock() {
 }
 
 const clients = [];
-const timeout = setTimeout(() => { throw Error("Probe timed out"); }, 60000);
+const timeout = setTimeout(() => { throw Error("Probe timed out"); }, 190000);
 function connect(from) {
   const started = now();
   const ws = new WebSocket(socket + from, host.startsWith("https:") ?

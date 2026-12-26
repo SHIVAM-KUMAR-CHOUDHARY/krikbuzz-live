@@ -1,4 +1,47 @@
 import { fixture, teamsFor } from "./fixtures.js";
+export const oversPerInnings = 20;
+// Rows created before the format upgrade belong to a five-over round.
+export const oversFor = b => b ? (b.maxOvers ?? 5) : oversPerInnings;
+// An unfinished first innings can grow, but the chase must match the first innings.
+export const predictionLimit = b =>
+  !b || (b.innings === 1 && !b.end) || (b.innings === 2 && b.end)
+    ? oversPerInnings : oversFor(b);
+
+export function matchRates(b) {
+  const remaining = Math.max(0, 6 * oversFor(b) - b.balls);
+  const current = b.balls ? (6 * b.total / b.balls).toFixed(2) : "—";
+  const required = b.target && !b.end && remaining
+    ? (6 * (b.target - b.total) / remaining).toFixed(2) : "—";
+  return { remaining, current, required };
+}
+
+export function tossFor(round, random = Math.random) {
+  const [a, b] = fixture(round);
+  return { winner: random() < .5 ? a : b, decision: random() < .5 ? "bat" : "field" };
+}
+// Only the live generator rolls forward. Never rewrite a historical delivery.
+export function needsNewMatch(last) {
+  if (!last) return false;
+  const {toss, teams, innings, team, maxOvers} = last;
+  if (maxOvers !== oversPerInnings || !toss || !["bat","field"].includes(toss.decision)) return true;
+  return !Array.isArray(teams) || teams.length !== 2 || teams[0] === teams[1] ||
+    ![1,2].includes(innings) || team !== teams[innings-1] ||
+    toss.winner !== teams[toss.decision === "bat" ? 0 : 1];
+}
+export function openingRound(last) {
+  if (!last) return 1;
+  return needsNewMatch(last) || (last.innings === 2 && last.end) ? last.round + 1 : null;
+}
+export function liveDelivery(last, random = Math.random, savedToss = null) {
+  const previous = needsNewMatch(last)
+    ? { round: last.round, seq: last.seq, innings: 2, end: true }
+    : last;
+  const { round } = next(previous);
+  const toss = previous?.round === round ? null : (savedToss ?? tossFor(round, random));
+  const ball = delivery(previous, outcomes[Math.floor(random() * outcomes.length)], toss);
+  if (needsNewMatch(ball)) throw Error("Invalid T20 batting order or toss");
+  return ball;
+}
 export const buckets = ["0-5", "6-10", "11+"];
 export function points(guess, runs) {
   const actual = runs <= 5 ? 0 : runs <= 10 ? 1 : 2;
@@ -24,8 +67,9 @@ export function predictionTarget(last) {
   if (last && !last.end && !last.complete) target.over++;
   return target;
 }
-export function delivery(prev, outcome) {
+export function delivery(prev, outcome, toss = null) {
   const { round, innings, over } = next(prev);
+  const maxOvers = predictionLimit(prev);
   const p = prev && !prev.end ? prev : {};
   const legal = !["Wd", "Nb"].includes(outcome);
   const wicket = outcome === "W";
@@ -37,8 +81,14 @@ export function delivery(prev, outcome) {
   const overRuns = (p.complete ? 0 : p.overRuns || 0) + runs;
   const target = innings === 2 ? p.target || prev.total + 1 : null;
   const end =
-    balls === 30 || wickets === 10 || Boolean(target && total >= target);
-  const teams = prev?.round === round ? teamsFor(prev) : fixture(round);
+    balls >= 6 * maxOvers || wickets === 10 || Boolean(target && total >= target);
+  const sameRound = prev?.round === round;
+  const teams = sameRound ? teamsFor(prev) : fixture(round);
+  if (sameRound) toss = prev.toss ?? null;
+  else if (toss && (teams[0] === toss.winner) !== (toss.decision === "bat")) teams.reverse();
+  const firstScore = innings === 1 ? null : prev.innings === 1
+    ? { total:prev.total, wickets:prev.wickets, overs:prev.overs }
+    : prev.firstScore ?? null;
   const team = teams[innings - 1];
   let [a, b] = p.pair || [1, 2];
   const batter = team + " #" + a;
@@ -48,6 +98,9 @@ export function delivery(prev, outcome) {
   return {
     type: "ball",
     matchId: "demo",
+    maxOvers,
+    toss,
+    firstScore,
     seq: (prev?.seq || 0) + 1,
     round,
     innings,
@@ -74,4 +127,29 @@ export function delivery(prev, outcome) {
 }
 
 // Both simulation and the chase estimate use these same weighted outcomes.
-export const outcomes = [0, 0, 0, 1, 1, 1, 2, 2, 3, 4, 4, 6, "W", "Wd", "Nb"];
+export const legacyOutcomes = [0, 0, 0, 1, 1, 1, 2, 2, 3, 4, 4, 6, "W", "Wd", "Nb"];
+
+// T20 has more singles and dot balls, and fewer wickets per delivery.
+export const outcomes = [0,0,0,0,0,0,0, 1,1,1,1,1,1,1,1, 2,2,2, 3,4,4,6,"W","Wd","Nb"];
+export function draw(previous) {
+  const pool = predictionLimit(previous) === 5 ? legacyOutcomes : outcomes;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+// Use the stored closing delivery so restarts cannot reset the interval.
+export function breakLeft(ball, now = Date.now()) {
+  if (!ball?.end || !Number.isFinite(ball.at) || needsNewMatch(ball)) return 0;
+  return Math.max(0, ball.at + (ball.innings === 2 ? 120000 : 60000) - now);
+}
+
+export function resultFor(ball) {
+  const difference = ball.target - 1 - ball.total;
+  if (difference === 0) return {winner:null, description:"Both teams scored " + ball.total};
+  const defended = difference > 0;
+  const margin = defended ? difference : 10 - ball.wickets;
+  const unit = defended ? "run" : "wicket";
+  return {
+    winner:teamsFor(ball)[defended ? 0 : 1],
+    description:"Victory by " + margin + " " + unit + (margin === 1 ? "" : "s"),
+  };
+}

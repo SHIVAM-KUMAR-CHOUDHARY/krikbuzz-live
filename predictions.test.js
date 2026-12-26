@@ -16,7 +16,7 @@ for (const extra of ["Wd", "Nb"]) {
 
 test("a chase ending mid-over moves predictions to the next round", () => {
   let b = delivery(null, 4);
-  for (let i = 1; i < 30; i++) b = delivery(b, 0);
+  for (let i = 1; i < 120; i++) b = delivery(b, 0);
   for (const runs of [1, 2, 2]) b = delivery(b, runs);
   assert.equal(b.target, 5);
   assert.equal(b.overs, "0.3");
