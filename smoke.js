@@ -42,7 +42,8 @@ if (pick.over <= 5) {
   await post(match + "/predictions", pick, 200);
   await post(match + "/predictions", pick, 409);
 } else console.log("Final over: retry prediction test next innings.");
-for (let i = 0; i < 5; i++) await post(match + "/chat", { text: "idiot" }, 422);
+for (let i = 0; i < 3; i++) await post(match + "/chat", { text: "" }, 400);
+for (let i = 0; i < 2; i++) await post(match + "/chat", { text: "idiot" }, 422);
 await post(match + "/chat", { text: "hello" }, 429);
 const r = await post(
   match + "/ask",

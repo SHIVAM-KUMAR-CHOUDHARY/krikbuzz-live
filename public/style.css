@@ -306,3 +306,97 @@ body[data-theme=night] .verdict { color:var(--accent) }
   .hero h2 { flex-wrap:wrap; font-size:17px; gap:6px }
   .tally { grid-template-columns:repeat(2,1fr) }
 }
+
+.phoneNav, .mobileOnly, nav svg { display:none }
+.warning { margin:10px 0; padding:12px; border-radius:10px; background:#fff1dc; color:#773410; border-left:4px solid #dc701c; font-size:14px }
+.message { align-items:baseline }
+.message strong { flex:0 0 22% }
+.wins { margin:12px 0 }
+.wins summary { cursor:pointer; padding:12px; background:var(--line); border-radius:12px; font-weight:600; font-size:14px }
+.delivery strong { color:var(--ink) }
+.delivery>small { font-size:11px; font-variant-numeric:tabular-nums }
+.delivery>small strong { font-size:13px }
+@media (max-width:780px) {
+  .grid aside { display:none; grid-row:auto }
+  .grid.playing aside, .mobileOnly { display:block }
+  .grid.playing>div { padding-bottom:0 }
+  .grid>div { padding:0 12px 10px }
+  .wideNav { display:none }
+  .phoneNav { display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--line) }
+  .phoneNav button { display:flex; align-items:center; gap:6px; font-size:14px; padding:8px 10px; min-height:44px }
+  .phoneNav .shortcut { margin-left:auto; background:var(--accent); color:#102f29 }
+  .phoneNav strong { font-size:16px }
+  body:has(#sections[open]) { overflow:hidden }
+  #sections { background:var(--paper); color:var(--ink); padding:0; border:none; border-radius:0 22px 22px 0;
+    margin:0; width:min(84vw,335px); max-height:100%; height:100dvh; overscroll-behavior:contain }
+  #sections::backdrop { background:#031814a8 }
+  #sections>div { padding:20px 16px; min-height:100%; overflow-wrap:anywhere }
+  #sections .row { font-size:21px; margin-bottom:10px }
+  #sections .row button { flex:none; width:44px; height:44px; padding:0; font-size:24px }
+  #sections nav { display:grid; grid-template-columns:1fr; gap:5px; margin:0 0 14px }
+  #sections nav button { display:flex; align-items:center; gap:16px; font-size:16px; padding:12px 16px; min-height:48px }
+  #sections nav svg { display:block }
+  #sections nav button[aria-pressed=true] { background:var(--accent); color:#102f29 }
+  #sections nav button[aria-pressed=true]::after { content:"✓"; margin-left:auto }
+  @media (prefers-reduced-motion:no-preference) {
+    #sections[open] { animation:slide-in .18s ease-out }
+    @keyframes slide-in { from { transform:translateX(-100%) } }
+  }
+  .hero { border-radius:16px; padding:14px }
+  .hero h2 { margin:8px 0 }
+  .hero p { margin:8px 0 }
+  .hero .row small:last-child { text-align:right }
+  .strip { padding-top:10px }
+  header button { min-height:44px }
+  .delivery { display:grid; grid-template-columns:52px 32px 1fr; gap:9px; padding:13px 0 }
+  .delivery span { width:32px; height:32px }
+  .delivery div small { display:inline-block; margin-top:3px; font-weight:500 }
+  .message { display:block; padding:12px 0 }
+  .message strong { color:var(--muted); font-size:13px }
+  .message div { margin-top:3px; font-size:15px }
+  .grid aside form { padding:14px }
+  .grid form .mobileOnly { display:inline-block }
+  .results { padding:4px 0 }
+  .results h2 { font-size:20px; margin-bottom:2px }
+  .results p { margin:7px 0; color:var(--muted); font-size:13px }
+  .match>button { padding:12px; font-size:15px }
+  .match .card { padding:8px }
+  .verdict { font-size:13px }
+  .card .row { gap:4px; padding:4px; background:var(--line); border-radius:14px }
+  .card .row button { font-size:14px; min-height:44px; padding:6px 2px; min-width:0; overflow-wrap:anywhere }
+  .card h3 { font-size:17px }
+  .card small { font-size:12px }
+  table { font-size:clamp(12px,3.5vw,14px); margin:12px 0 }
+  th,td { padding:10px 2px }
+  th { background:color-mix(in srgb,var(--line) 45%,var(--paper)) }
+  td:first-child { font-weight:600; width:37%; overflow-wrap:anywhere }
+  .schedule li { padding:12px }
+  .pair { grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); margin-top:6px }
+  .pair div { flex-direction:column; font-size:14px; gap:5px; overflow-wrap:anywhere }
+  .pair div:last-child { flex-direction:column-reverse }
+  .schedule li:first-child { background:color-mix(in srgb,var(--accent) 7%,var(--paper)) }
+  .pair .crest { width:35px; height:35px; font-size:11px }
+  .predict button { min-height:48px }
+}
+@media(max-width:355px) {
+  .brand i { display:none }
+  header { font-size:17px }
+  .grid>div { padding-inline:8px }
+  nav { gap:2px }
+  .hero .row div { font-size:12px }
+  .hero b { font-size:44px }
+}
+.accountPanel { background:var(--paper); color:var(--ink); border:0; border-radius:20px; padding:0; width:min(93vw,400px) }
+.accountPanel::backdrop { background:#031814ad }
+.accountPanel>div { padding:18px; overflow-wrap:anywhere }
+.accountPanel .row { margin-bottom:12px }
+.accountPanel .row button { flex:none; width:44px; height:44px; padding:0; font-size:22px }
+.accountPanel form { padding:0; margin:0 }
+.accountPanel form input { font-size:16px }
+.accountPanel [role=alert] { padding:10px; background:#ffeadb; color:#772800; border-radius:10px }
+@media(max-width:780px) {
+  .wideReconnect,.wideAccount { display:none }
+  .join,.join:hover:not(:disabled) { background:var(--accent); color:#102f29; border:0; padding-inline:14px; font-size:14px }
+  .drawerAction { width:100%; margin-bottom:10px; min-height:46px; overflow-wrap:anywhere }
+  body:has(.accountPanel[open]) { overflow:hidden }
+}

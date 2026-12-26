@@ -50,11 +50,14 @@ async function requestChoice(task, input, options) {
     .map(p => p.text).join("").trim();
   return options.includes(value) ? value : null;
 }
+export function localBlock(text) {
+  const plain = text.normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "");
+  return /\b(?:f[\W_]*u[\W_]*(?:c[\W_]*)?k(?:ing|er|ed|s)?|fck)\b/iu.test(plain) ||
+    /\b(idiot|moron|fuck\w*|bitch|stupid|asshole|kill yourself)\b/i.test(plain);
+}
+
 export async function moderate(text) {
-  if (
-    /\b(idiot|moron|fuck\w*|bitch|stupid|asshole|kill yourself)\b/i.test(text)
-  )
-    return "BLOCK";
+  if (localBlock(text)) return "BLOCK";
   return choose(
     "Block harassment, threats, abusive insults or hate speech in cricket chat.",
     text,
@@ -158,6 +161,7 @@ export async function answer(question, rows) {
   // Exact questions have a known answer. Save model calls for other wording.
   const q = question.toLowerCase().trim().replace(/[?.!]+$/, "").trim()
     .replace(/\s+/g, " ");
+  if (/\b(weather|forecast|predict|prediction|will win|going to win)\b/i.test(q)) return no;
   if (direct.has(q)) return facts[direct.get(q)];
   let intent;
   try {

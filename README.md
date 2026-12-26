@@ -24,32 +24,43 @@ npm.cmd run probe
 5. Set GEMINI_API_KEY in .env using [Google AI Studio](https://aistudio.google.com/api-keys), remove LOCAL_CHAT=1 and restart. This opt-in local flag permits keyword-only moderation without a key. Never deploy it. If the model is unavailable, set GEMINI_MODEL to an available Gemini model supporting structured output. Test new deliveries after enabling the key. Test friendly chat, a hostile message, a top scorer question and a forecast. Check server logs and provider usage. Never paste secrets in issues or screenshots. Text sent for moderation or classification goes to the AI provider. Use synthetic test data.
 6. To test admin access, register a separate account. In Compass edit only that account's role field in users to admin using your own database credentials. Sign in again. The server reads the role for each request. Never build an unrestricted promotion endpoint.
 
-## First push
-Create an empty GitHub repository called krikbuzz-live. Avoid initializing a second README. Run git config user.name and git config user.email and configure missing author details. Replace YOUR-USERNAME below. Inspect the staged file list before committing. Do not track .env or node_modules. Credit AI assistance honestly.
+## Deployment and architecture
 
-~~~powershell
-git init -b main
-git add .
-git diff --cached --name-only
-git check-ignore .env
-git commit -m "feat: build MERN match centre with ordered replay and local checks"
-git remote add origin https://github.com/YOUR-USERNAME/krikbuzz-live.git
-git push -u origin main
+[Open the live demo](https://krikbuzz-live-production-1f202f52.up.railway.app) · [Health check](https://krikbuzz-live-production-1f202f52.up.railway.app/api/health)
+
+On phones, **Sign up** opens registration and also offers **Sign in**. After login use **Account** to sign out. Open **Menu** below the score for the feed, scorecard, results, fixtures, chat, questions, rankings, predictions and reconnect test. Use **Predict** for quick access. On desktop, predictions and the account stay beside the match.
+
+~~~mermaid
+flowchart LR
+  UI[React client] -->|HTTP requests| API[Express]
+  API -->|sessions, chat and picks| DB[(MongoDB)]
+  API -->|predictions| Q[Ordered queue]
+  T[Simulator] --> Q
+  Q -->|commit ball| DB
+  Q -->|after commit| WS[WebSocket hub]
+  WS -->|replay and live updates| UI
+  API -->|moderation and questions| AI[Gemini]
+  Q -->|async commentary| AI
 ~~~
 
-For later changes use git status, git add with specific filenames, git diff --cached, git commit -m "describe the verified change", then git push. Do not create empty commits to fill a calendar.
+Use one Node 24 instance with the root Dockerfile and a persistent database. Configure MONGODB_URI, NODE_ENV=production and GEMINI_API_KEY as service variables. Omit LOCAL_CHAT. Use the provided PORT and /api/health. Keep secrets out of Git. Check free space and trial credits before demos. At 2.7 seconds per ball the database can grow by about 32,000 records a day. Monitor index build space.
 
-## Free deployment
-1. Check the [Northflank Sandbox](https://northflank.com/pricing) is offered at zero cost in your account. Do not enable pay-as-you-go or paid resources. Create a project, then provision the included free database as MongoDB if available. Keep it private. Copy its internal MongoDB URI from Connection details. Preserve authentication and TLS options. If unavailable, use Atlas Free with an allowed host egress address. Verify availability of that address first.
-2. Connect GitHub with access to this repository. Create one combined service from main, build with the root Dockerfile, set one instance, and configure public HTTP port 3000. Use the generated HTTPS domain. Leave the Docker start command unchanged.
-3. In runtime variables map MONGODB_URI to the database URI. Set GEMINI_API_KEY and optionally GEMINI_MODEL. Set NODE_ENV to production and omit LOCAL_CHAT. Set PORT to 3000. Set a health check on /api/health. Deploy. Confirm the app loads in a private browser. Never run two copies against this database. Schedule deployments outside testing sessions.
-4. Verify on Wi-Fi and phone data. Sync your laptop clock, then run npm.cmd run probe -- https://YOUR-HOST against your own app. Repeat three times. Record timestamps and maximum observed delays. If the first delivery is late, distinguish connection setup time from steady-state delivery. A local timing result cannot establish internet performance.
-5. Watch storage usage. At a 2.7 second target interval there are about 32,000 documents/day plus indexes. Check quotas each day and do not purge required replay history during judging. If Sandbox is unavailable, a sleeping free host is only a preview and risks missing the always-live requirement.
+The optional TRUST_PROXY_HOPS=1 setting is for a verified single reverse proxy that supplies the client address on every route. Keep it unset if direct access or different paths are possible. With no proxy trust, visitors behind a proxy may share the authentication rate limit.
+
+## Chat policy
+
+Rejected messages stay private. Two warnings precede a 30-minute posting suspension on the third blocked message in a rolling 24 hours. The account keeps the timestamps in MongoDB. The suspension resets the warning count. Reading chat, watching, asking and predicting remain available. Throttling, failed moderation requests and invalid inputs do not add strikes. Local spelling checks and model decisions can make mistakes. Older messages matching the local filter are hidden from recent history without modifying the stored records.
+
+Run `node check-chat.js` and `node check-predictions.js` with MongoDB on localhost. Each starts an isolated test server with a temporary database and removes only its own test database.
+
+## Credits
+
+Krikbuzz Live is a simulated cricket project by Shivam Kumar Choudhary. ChatGPT assisted with implementation, testing and documentation. Google Gemini supports classification and commentary selection. Teams, players and scores are fictional.
 
 ## Code tour
-- game.js applies one outcome to the previous state. Overs use quotient and remainder, run rate uses six times runs divided by legal deliveries. Outcomes Wd and Nb add one extra only. W is a wicket with no runs. Player names are simulated shirt numbers. Every round starts with Kolkata. The chase ends at target. No real cricket data is required.
+- game.js applies one outcome to the previous state. Overs use quotient and remainder, run rate uses six times runs divided by legal deliveries. Outcomes Wd and Nb add one extra only. W is a wicket with no runs. Player names are simulated shirt numbers. The first scheduled team bats first. The chase ends at target. No real cricket data is required.
 - server.js serves the React build, MongoDB collections, bearer sessions, HTTP routes, WebSocket hub and simulator. Sessions expire after 24 hours. Sign-out deletes the current hashed session from MongoDB, leaving other devices signed in. Public reads include matches, balls, leaderboard and chat. Writes and Ask require a fan or admin. Simulate requires admin.
-- client.jsx stores the latest 25 balls for offline display. On first visit it requests a recent window. On reconnect it requests every delivery after the saved cursor. The service worker caches the app shell. Voice input is optional on supported browsers with microphone permission. Review the transcript before sending.
+- client.jsx stores the latest 25 balls for offline display. On first visit it requests a recent window. On reconnect it replays up to 25 missed deliveries. Longer gaps load the latest 25 together. The service worker caches the app shell. Voice input is optional on supported browsers with microphone permission. Review the transcript before sending.
 - Gemini selects the first approved phrase for each outcome. The server rotates three approved phrases per outcome and adds the stored score and match context. Concurrent deliveries share the same pending request. A warm cache needs no more calls for these outcomes until restart. This is assisted template selection, not new model prose per ball.
 - Scoring and live broadcasts continue while commentary runs. Unavailable choices use a local “Match update” line. After a failed choice, new commentary requests pause for a minute. Cached phrases still work. Production chat requires a valid moderation decision. Provider warnings omit prompts and keys.
 - game.test.js, smoke.js and probe.js cover separate layers. The GitHub workflow runs the unit tests and build only.
@@ -68,6 +79,7 @@ The demo is the only match. Use application/json and Authorization Bearer follow
 | WS /ws?matchId=demo&since=45 | ball, line, board and chat events. Only ball advances the cursor |
 | POST /api/matches/demo/predictions | {"innings":1,"over":2,"bucket":"6-10"} |
 | GET /api/matches/demo/leaderboard | leaderboard ordered by cumulative points |
+| GET /api/matches/demo/chat/status | Bearer token → private warning count and remaining suspension in ms |
 | POST /api/matches/demo/chat | {"text":"Great shot!"} |
 | POST /api/matches/demo/ask | {"question":"Who is the top scorer?"} → answer and seq |
 | POST /api/matches/demo/simulate | admin triggers one delivery |

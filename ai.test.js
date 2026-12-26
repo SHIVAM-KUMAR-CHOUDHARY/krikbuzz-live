@@ -67,7 +67,7 @@ test("quota errors pause requests and leave direct answers working", async t => 
   t.mock.method(console, "warn", () => {});
   const isolated = await import("./ai.js?quota");
   const request = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 429 }));
-  assert.equal(await isolated.answer("Who will win?", rows), refusal);
+  assert.equal(await isolated.answer("How is the batting going?", rows), refusal);
   assert.equal(await isolated.moderate("Hello"), null);
   assert.equal(await isolated.answer("Score?", rows), "Kolkata 5/0 after 0.1 overs.");
   assert.equal(request.mock.callCount(), 1);
@@ -124,4 +124,11 @@ test("a moderation outage logs only the failure category and cannot allow chat",
   t.mock.method(globalThis, "fetch", async () => new Response("private", { status: 503 }));
   await assert.rejects(ai.moderate("private message"), /HTTP 503/);
   assert.deepEqual(warn.mock.calls[0].arguments, ["Gemini", "moderation", "HTTP 503"]);
+});
+
+test("weather and winner forecasts never use a match fact or call a model", async t => {
+  const request = t.mock.method(globalThis, "fetch", async () => { throw Error("unexpected"); });
+  assert.equal(await answer("What is the weather?", rows), refusal);
+  assert.equal(await answer("Who will win?", rows), refusal);
+  assert.equal(request.mock.callCount(), 0);
 });

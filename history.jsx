@@ -53,6 +53,8 @@ export function Results({ matches }) {
         Last {matches.length} completed{" "}
         {matches.length === 1 ? "match" : "matches"} · T5 demo
       </small>
+      <details className="wins">
+      <summary>Wins by team and ties</summary>
       <div className="tally">
         {[...new Set(matches.flatMap(m => [m.first.team,m.second.team])), null].map((team) => (
           <div key={team || "ties"}>
@@ -61,6 +63,7 @@ export function Results({ matches }) {
           </div>
         ))}
       </div>
+      </details>
       {matches.map(({ round, first, second, result, balls }) => (
         <div className="match" key={round}>
           <button

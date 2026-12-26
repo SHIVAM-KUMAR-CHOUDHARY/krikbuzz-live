@@ -21,7 +21,7 @@ async function api(path, data) {
           },
           body: JSON.stringify(data),
         }
-      : {},
+      : path.endsWith("/chat/status") ? { headers: { Authorization: "Bearer " + token }, cache: "no-store" } : {},
   );
   const json = await r.json();
   if (r.status === 401 && token && !path.startsWith("/api/auth/")) {
@@ -30,10 +30,30 @@ async function api(path, data) {
     sessionStorage.expired = "1";
     location.reload();
   }
-  if (!r.ok) throw Error(json.error || "Request failed");
+  if (!r.ok) throw Object.assign(Error(json.error || "Request failed"), { policy: json.policy });
   return json;
 }
+const icons = {
+  Feed: "M2 12h5l3-8 4 16 3-8h5",
+  Scorecard: "M3 4h18v16H3zM3 10h18M10 10v10",
+  History: "M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v6l4 2",
+  Upcoming: "M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M8 15h3",
+  Chat: "M3 4h18v13H9l-6 4zM8 9h8M8 13h4",
+  Ask: "M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z",
+  Ranks: "M3 20V10h6v10M9 20V4h6v16M15 20v-6h6v6M2 20h20",
+  Play: "M6 3l14 9-14 9z",
+};
+
 function App() {
+  const accountPanel = React.useRef(null);
+  const [accountError, reportError] = useState("");
+  function openAccount(create) {
+    mode(create);
+    reportError("");
+    accountPanel.current.showModal();
+  }
+  const drawer = React.useRef(null);
+  const [expanded, setExpanded] = useState(false);
   const [leaving, setLeaving] = useState(false);
   async function signOut() {
     setLeaving(true);
@@ -51,7 +71,7 @@ function App() {
       sessionStorage.removeItem("pick");
       location.reload();
     } catch {
-      say("Could not confirm sign-out. Check your connection and retry.");
+      (accountPanel.current.open ? reportError : say)("Could not confirm sign-out. Check your connection and retry.");
       setLeaving(false);
     }
   }
@@ -114,6 +134,37 @@ function App() {
     const t = setTimeout(() => say(""), 5200);
     return () => clearTimeout(t);
   }, [notice]);
+  const [policy, setPolicy] = useState(null);
+  const [sending, setSending] = useState(false);
+  const [chatError, setChatError] = useState("");
+  const [seconds, setSeconds] = useState(0);
+  function showPolicy(value) {
+    setSeconds(Math.ceil(value.remaining / 1000));
+    setPolicy({ ...value, end: Date.now() + value.remaining });
+  }
+  useEffect(() => {
+    if (!name || tab !== "Chat" || sending) return;
+    let active = true;
+    api(base + "/chat/status").then(value => {
+      if (active) showPolicy(value);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [name, tab, sending]);
+  useEffect(() => {
+    if (!policy?.remaining) return;
+    const timer = setInterval(() => {
+      const left = Math.max(0, Math.ceil((policy.end - Date.now()) / 1000));
+      setSeconds(left);
+      if (!left) setPolicy(null);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [policy]);
+  useEffect(() => {
+    const desktop = matchMedia("(min-width: 781px)");
+    const resize = () => { if (desktop.matches) { drawer.current?.close(); accountPanel.current?.close(); select(t => t === "Play" ? "Feed" : t); } };
+    desktop.addEventListener("change", resize);
+    return () => desktop.removeEventListener("change", resize);
+  }, []);
   const b = feed.at(-1);
   useEffect(() => {
     if (paused) {
@@ -229,6 +280,8 @@ function App() {
       if (r.token) {
         sessionStorage.token = token = r.token;
         user((sessionStorage.fan = r.user.name));
+        accountPanel.current.close();
+        mode(false);
       }
       if (r.answer) {
         record((old) => {
@@ -250,7 +303,14 @@ function App() {
       say(r.bucket ? "Saved " + r.bucket + " for over " + r.over : "");
       return true;
     } catch (e) {
-      say(e.message);
+      if (accountPanel.current.open && path.startsWith("/api/auth/")) {
+        reportError(e.message);
+        say("");
+      } else if (path === base + "/chat") {
+        say("");
+        if (e.policy) showPolicy(e.policy);
+        setChatError(e.policy ? "" : e.message);
+      } else say(e.message);
       return false;
     }
   }
@@ -267,6 +327,70 @@ function App() {
   const current = feed.filter(
     (x) => x.round === b.round && x.innings === b.innings && x.over === b.over,
   );
+  const account = name ? (
+            <button disabled={leaving} onClick={signOut}>
+              {name} · {leaving ? "Signing out…" : "Sign out"}
+            </button>
+          ) : (
+            <form key={String(signup)}
+              onSubmit={(e) => {
+                e.preventDefault();
+                reportError("");
+                act(
+                  "/api/auth/" + (signup ? "signup" : "login"),
+                  Object.fromEntries(new FormData(e.target)),
+                );
+              }}
+            >
+              <h3>{signup ? "Create fan account" : "Sign in to play"}</h3>
+              {signup && (
+                <input
+                  aria-label="Name"
+                  name="name"
+                  autoComplete="name" placeholder="Name"
+                  required
+                />
+              )}
+              <input
+                type="email"
+                aria-label="Email"
+                name="email"
+                autoComplete="email" placeholder="Email"
+                required
+              />
+              <input
+                type="password"
+                aria-label="Password"
+                name="password"
+                placeholder="Password · 8+ characters"
+                autoComplete={signup ? "new-password" : "current-password"} minLength="8"
+                required
+              />
+              <button>{signup ? "Register" : "Sign in"}</button>{" "}
+              <button type="button" onClick={() => { mode(!signup); reportError(""); }}>
+                {signup ? "Sign in" : "Sign up"}
+              </button>
+            </form>
+          );
+  const navigation = (
+          <nav aria-label="Match sections">
+            {Object.keys(icons).map((t) => (
+              <button
+                key={t}
+                className={t === "Play" ? "mobileOnly" : ""}
+                aria-pressed={tab === t}
+                onClick={() => {
+                  drawer.current?.close();
+                  select(t);
+                  say("");
+                }}
+              >
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round"><path d={icons[t]} /></svg>
+                {t === "Play" ? "Predictions" : t}
+              </button>
+            ))}
+          </nav>
+  );
   return (
     <main>
       <header>
@@ -276,10 +400,23 @@ function App() {
         <button className="theme" onClick={() => theme(!dark)}>
           {dark ? "Light" : "Dark"}
         </button>
-        <button disabled={paused} onClick={() => pause(true)}>
+        <button className="wideReconnect" disabled={paused} onClick={() => pause(true)}>
           Test reconnect
         </button>
+        <button className="mobileOnly join" onClick={() => openAccount(!name)}>
+          {name ? "Account" : "Sign up"}
+        </button>
       </header>
+      <dialog className="accountPanel" ref={accountPanel} aria-label="Fan account"
+        onClick={e => { if (e.target === accountPanel.current) accountPanel.current.close(); }}>
+        <div>
+          <div className="row"><strong>Fan account</strong>
+            <button aria-label="Close account" onClick={() => accountPanel.current.close()}>×</button>
+          </div>
+          {account}
+          {accountError && <p role="alert">{accountError}</p>}
+        </div>
+      </dialog>
       <section className="hero">
         <div className="row">
           <small>T5 DEMO &nbsp; / &nbsp; {b ? sides.map(t=>clubs[t][0]).join(" vs ") : "Match centre"}</small>
@@ -343,22 +480,29 @@ function App() {
           "Waiting for the first ball…"
         )}
       </section>
-      <div className="grid">
+      <div className={tab === "Play" ? "grid playing" : "grid"}>
         <div>
-          <nav>
-            {["Feed", "Scorecard", "History", "Upcoming", "Chat", "Ask", "Ranks"].map((t) => (
-              <button
-                key={t}
-                aria-pressed={tab === t}
-                onClick={() => {
-                  select(t);
-                  say("");
-                }}
-              >
-                {t}
-              </button>
-            ))}
-          </nav>
+          <div className="wideNav">{navigation}</div>
+          <div className="phoneNav">
+            <button aria-controls="sections" aria-expanded={expanded} onClick={() => {
+              drawer.current.showModal();
+              setExpanded(true);
+            }}>
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" strokeWidth="2"><path d="M2 4h16M2 10h16M2 16h16"/></svg>
+              Menu
+            </button>
+            <strong>{tab === "Play" ? "Predictions" : tab}</strong>
+            {tab !== "Play" && <button className="shortcut" onClick={() => select("Play")}>Predict</button>}
+          </div>
+          <dialog id="sections" aria-label="Match menu" ref={drawer} onClose={() => setExpanded(false)}
+            onClick={e => { if (e.target === drawer.current) drawer.current.close(); }}>
+            <div>
+              <div className="row"><strong>Match menu</strong><button onClick={() => drawer.current.close()} aria-label="Close menu">×</button></div>
+              {navigation}
+              <button className="drawerAction" onClick={() => { drawer.current.close(); openAccount(false); }}>{name ? "Account · " + name : "Sign in"}</button>
+              <button className="drawerAction" disabled={paused} onClick={() => { drawer.current.close(); pause(true); }}>Test reconnect</button>
+            </div>
+          </dialog>
           {tab === "Upcoming" && <Upcoming last={b} live={state.startsWith("Live")} />}
           {tab === "History" && <History last={b} />}
           {tab === "Scorecard" && b && <Scorecard key={b.round} feed={feed} />}
@@ -368,15 +512,15 @@ function App() {
               .reverse()
               .slice(0, 12)
               .map((x) => (
-                <article key={x.seq}>
+                <article className="delivery" key={x.seq}>
                   <small>
-                    #{x.seq}
+                    <strong>{x.overs} ov</strong>
                     <br />
-                    {x.overs} ov
+                    #{x.seq}
                   </small>
                   <span className={"v" + x.outcome}>{x.outcome}</span>
                   <div>
-                    {player(x.batter)}
+                    <strong>{player(x.batter)}</strong>
                     <br />
                     <small>
                       {x.line || x.team + " " + x.total + "/" + x.wickets}
@@ -401,7 +545,13 @@ function App() {
                 e.preventDefault();
                 const f = e.target;
                 const data = Object.fromEntries(new FormData(f));
-                if (await act(base + "/" + tab.toLowerCase(), data)) f.reset();
+                if (tab === "Chat") {
+                  if (seconds || sending || !name) return;
+                  setSending(true);
+                  setChatError("");
+                  try { if (await act(base + "/chat", data)) f.reset(); }
+                  finally { setSending(false); }
+                } else if (await act(base + "/ask", data)) f.reset();
               }}
             >
               <label>
@@ -409,13 +559,23 @@ function App() {
                 <input
                   required
                   key={tab}
+                  maxLength={tab === "Chat" ? 300 : 200}
+                  disabled={tab === "Chat" && (seconds > 0 || sending)}
                   name={tab === "Ask" ? "question" : "text"}
                   placeholder={
                     tab === "Ask" ? "Who is the top scorer?" : "Your message"
                   }
                 />
               </label>
-              <button disabled={!name}>Send</button>{" "}
+              {tab === "Chat" && policy?.message && (
+                <div className="warning">
+                  <div role="alert">{policy.message}</div>
+                  {seconds > 0 && <strong>Chat reopens in {Math.floor(seconds/60)}:{String(seconds%60).padStart(2,"0")}</strong>}
+                </div>
+              )}
+              {tab === "Chat" && chatError && <p role="alert">{chatError}</p>}
+              {!name && <button type="button" className="mobileOnly" onClick={() => openAccount(false)}>Sign in to continue</button>}{" "}
+              <button disabled={!name || (tab === "Chat" && (seconds > 0 || sending))}>Send</button>{" "}
               {tab === "Ask" && Speech && (
                 <button type="button" disabled={listening} onClick={listen}>
                   {listening ? "Listening…" : "Use microphone"}
@@ -446,9 +606,9 @@ function App() {
                 .slice()
                 .reverse()
                 .map((m) => (
-                  <article key={m._id}>
+                  <article className="message" key={m._id}>
                     <strong>{m.name}</strong>
-                    {m.text}
+                    <div>{m.text}</div>
                   </article>
                 ))
             ) : (
@@ -456,6 +616,7 @@ function App() {
             ))}
         </div>
         <aside>
+          {!name && <button className="mobileOnly drawerAction" onClick={() => openAccount(false)}>Sign in to predict</button>}
           <section className="predict">
             <small>PREDICT / {predictionTeam} · INNINGS {n.innings}</small>
             {n.over <= 5 ? (
@@ -488,50 +649,7 @@ function App() {
               <p>Final over in progress</p>
             )}
           </section>
-          {name ? (
-            <button disabled={leaving} onClick={signOut}>
-              {name} · {leaving ? "Signing out…" : "Sign out"}
-            </button>
-          ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                act(
-                  "/api/auth/" + (signup ? "signup" : "login"),
-                  Object.fromEntries(new FormData(e.target)),
-                );
-              }}
-            >
-              <h3>{signup ? "Create fan account" : "Sign in to play"}</h3>
-              {signup && (
-                <input
-                  aria-label="Name"
-                  name="name"
-                  placeholder="Name"
-                  required
-                />
-              )}
-              <input
-                type="email"
-                aria-label="Email"
-                name="email"
-                placeholder="Email"
-                required
-              />
-              <input
-                type="password"
-                aria-label="Password"
-                name="password"
-                placeholder="Password · 8+ characters"
-                minLength="8"
-                required
-              />
-              <button>{signup ? "Register" : "Sign in"}</button>{" "}
-              <button type="button" onClick={() => mode(!signup)}>
-                {signup ? "Back" : "Sign up"}
-              </button>
-            </form>
-          )}
+          <div className="wideAccount">{account}</div>
         </aside>
       </div>
       {notice && (

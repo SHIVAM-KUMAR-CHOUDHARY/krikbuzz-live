@@ -6,7 +6,8 @@ import { createServer } from "node:http";
 import { randomBytes, scrypt, timingSafeEqual, createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { outcomes, delivery, predictionTarget, buckets, points } from "./game.js";
-import { answer, commentary, moderate } from "./ai.js";
+import { registerViolation, chatStatus } from "./chat-policy.js";
+import { answer, commentary, moderate, localBlock } from "./ai.js";
 
 const production = process.env.NODE_ENV === "production";
 if (production && !process.env.MONGODB_URI) {
@@ -38,6 +39,8 @@ const recent = (await balls.find({}, { projection: { _id: 0 } })
 let last = recent.at(-1);
 const app = express(),
   server = createServer(app);
+// Opt in only for services reachable exclusively behind a verified single proxy.
+if (process.env.TRUST_PROXY_HOPS === "1") app.set("trust proxy", 1);
 const hub = new WebSocketServer({ server, path: "/ws", maxPayload: 2048 });
 app.use(express.json({ limit: "4kb" }), express.static("public"));
 const fail = (res, code, error) => res.status(code).json({ error });
@@ -331,18 +334,36 @@ app.get(path + "/chat", async (_, res) =>
   res.json({
     messages: (
       await chats.find().sort({ _id: -1 }).limit(30).toArray()
-    ).reverse(),
+    ).reverse().filter(m => !localBlock(m.text)),
   }),
 );
-app.post(path + "/chat", auth, limit("chat", 5, 10000), async (req, res) => {
+function rejectChat(res, status) {
+  if (status.remaining) res.set("Retry-After", String(Math.ceil(status.remaining / 1000)));
+  return res.status(status.remaining ? 403 : 422).json({
+    error: status.message, policy: status,
+  });
+}
+app.get(path + "/chat/status", auth, (req, res) =>
+  res.set("Cache-Control", "private, no-store").json(chatStatus(req.user.chatPolicy)),
+);
+app.post(path + "/chat", auth, (req, res, next) => {
+  const status = chatStatus(req.user.chatPolicy);
+  if (status.remaining) return rejectChat(res, status);
+  next();
+}, limit("chat", 5, 10000), async (req, res) => {
   const text = clean(req.body?.text);
   if (!text || text.length > 300)
     return fail(res, 400, "Enter 1–300 characters.");
   const decision = await moderate(text).catch(() => null);
   if (decision === "BLOCK")
-    return fail(res, 422, "Please keep chat respectful.");
-  if (!decision && (production || process.env.LOCAL_CHAT !== "1" || process.env.GEMINI_API_KEY))
+    return rejectChat(res, await registerViolation(users, req.user));
+  if (decision !== "ALLOW" && (production || process.env.LOCAL_CHAT !== "1" || process.env.GEMINI_API_KEY))
     return fail(res, 503, "AI moderation unavailable. Try later.");
+  // A different session may have triggered a suspension while Gemini was responding.
+  const current = await users.findOne({ _id: req.user._id }, { projection: { chatPolicy: 1 } });
+  if (!current) return fail(res, 401, "Please sign in again.");
+  const status = chatStatus(current.chatPolicy);
+  if (status.remaining) return rejectChat(res, status);
   const msg = { type: "chat", name: req.user.name, text };
   await chats.insertOne(msg);
   broadcast(msg);
