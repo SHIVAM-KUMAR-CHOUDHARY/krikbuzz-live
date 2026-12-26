@@ -3,7 +3,22 @@ const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.1-flash-lite";
 const cache = new Map();
 let retryAfter = 0;
 
-async function choose(task, input, options) {
+async function choose(task, input, options, feature = "Ask") {
+  try {
+    const result = await requestChoice(task, input, options);
+    if (!result && key && Date.now() >= retryAfter)
+      console.warn("Gemini", feature, "no valid choice");
+    return result;
+  } catch (error) {
+    // Never log user messages, provider responses or credentials.
+    const reason = /^Gemini HTTP [0-9]{3}$|^Invalid Gemini model$/.test(error?.message)
+      ? error.message : error?.name === "TimeoutError" ? "timeout" : "request failed";
+    console.warn("Gemini", feature, reason.replace(/^Gemini /, ""));
+    throw error;
+  }
+}
+
+async function requestChoice(task, input, options) {
   if (!key || Date.now() < retryAfter) return null;
   if (!/^gemini-[a-z0-9.-]+$/.test(model)) throw Error("Invalid Gemini model");
   const response = await fetch(
@@ -44,31 +59,55 @@ export async function moderate(text) {
     "Block harassment, threats, abusive insults or hate speech in cricket chat.",
     text,
     ["ALLOW", "BLOCK"],
+    "moderation",
   );
 }
 const phrases = {
-  W: ["Wicket falls", "Breakthrough for the fielding side"],
-  Nb: ["No-ball called", "An extra from a no-ball"],
-  Wd: ["Wide called", "An extra from a wide"],
-  0: ["Dot ball", "No run"],
-  1: ["A single", "One run"],
-  2: ["Two runs", "A pair of runs"],
-  3: ["Three runs", "A triple"],
-  4: ["Four runs", "Four added"],
-  6: ["Six runs", "A maximum"],
+  W: ["Wicket falls", "Breakthrough for the fielding side", "The batter is out"],
+  Nb: ["No-ball called", "An extra from a no-ball", "No-ball, one extra"],
+  Wd: ["Wide called", "An extra from a wide", "Wide, one extra"],
+  0: ["Dot ball", "No run", "The score stays put"],
+  1: ["A single", "One run", "One added to the total"],
+  2: ["Two runs", "A pair of runs", "Two more on the board"],
+  3: ["Three runs", "Three added", "Three more on the board"],
+  4: ["Four runs", "Four added", "Four more on the board"],
+  6: ["Six runs", "A maximum", "Six more on the board"],
 };
+let commentaryRetry = 0;
+
+async function startRotation(outcome, options) {
+  const first = await choose(
+    "Select a punchy accurate cricket commentary phrase for this delivery.",
+    { outcome }, options, "commentary",
+  ).catch(() => null);
+  if (!first) {
+    cache.delete(outcome);
+    commentaryRetry = Date.now() + 60000;
+    return null;
+  }
+  return { index: options.indexOf(first) };
+}
+
 export async function commentary(b) {
   const options = phrases[b.outcome];
-  let line = cache.get(b.outcome);
-  if (!line) {
-    line = await choose(
-      "Select a punchy accurate cricket commentary phrase for this delivery.",
-      { outcome: b.outcome },
-      options,
-    );
-    if (line) cache.set(b.outcome, line);
+  if (!options) return null;
+  // Share the pending choice too, even if the next ball arrives before Gemini replies.
+  if (!cache.has(b.outcome) && key && Date.now() >= Math.max(retryAfter, commentaryRetry))
+    cache.set(b.outcome, startRotation(b.outcome, options));
+  const rotation = await cache.get(b.outcome);
+  const line = rotation ? options[rotation.index] : "Match update: " + options[0];
+  if (rotation) rotation.index = (rotation.index + 1) % options.length;
+
+  let context = "";
+  if (b.end) {
+    context = b.target && b.total >= b.target ? " · Target reached" : " · Innings complete";
+  } else if (b.complete) {
+    context = " · " + b.overRuns + (b.overRuns === 1 ? " run" : " runs") + " from the over";
+  } else if (b.target) {
+    const left = 30 - b.balls;
+    context = " · Need " + (b.target - b.total) + " from " + left + (left === 1 ? " ball" : " balls");
   }
-  return line ? line + " · " + b.team + " " + b.total + "/" + b.wickets : null;
+  return line + " · " + b.team + " " + b.total + "/" + b.wickets + context;
 }
 const direct = new Map([
   ["score", "score"],
